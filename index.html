@@ -13,6 +13,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>打卡</title>
+<link rel="preconnect" href="https://script.google.com">
+<link rel="preconnect" href="https://script.googleusercontent.com">
+<link rel="preconnect" href="https://static.line-scdn.net">
+<link rel="preconnect" href="https://api.line.me">
 <style>
 :root{
   --bg:#eef1f5; --card:#fff; --ink:#1c2430; --muted:#6b7585; --line:#dde2ea; --soft:#f5f7fa;
@@ -207,8 +211,8 @@ table{border-collapse:collapse;width:100%}
 <script>
 /* ===================== 設定：只要改這兩行 ===================== */
 const CONFIG = {
-  LIFF_ID: '2012602172-nLyUZ89B',              // LINE Developers → LIFF 分頁，例如 2001234567-AbCdEfGh
-  API: 'https://script.google.com/macros/s/AKfycby5HBTqICTnC67FkYqGi2gGRIQ7H_UAFavtOkGRt_PBCAUH4xMpZq-1cu0c_mwtHk6H/exec'       // 後台「設定」→「API 網址」，結尾是 /exec
+  LIFF_ID: '請貼上 LIFF ID',              // LINE Developers → LIFF 分頁，例如 2001234567-AbCdEfGh
+  API: '請貼上 Apps Script 部署網址'       // 後台「設定」→「API 網址」，結尾是 /exec
 };
 /* ============================================================== */
 
@@ -241,24 +245,67 @@ async function api(action, data){
   return j.data;
 }
 
-let me=null, info=null;
+let me=null, info=null, ready=false;
+
+/* ---- 手機裡記住上次的畫面，打開時先顯示，不用等伺服器 ---- */
+const CKEY='clock_cache_v1';
+const todayStr=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()+offset));
+function loadCache(){ try{ return JSON.parse(localStorage.getItem(CKEY)||'null'); }catch(e){ return null; } }
+function saveCache(){ try{ if(me) localStorage.setItem(CKEY, JSON.stringify({ date:todayStr(), company:info&&info.company, gps:!!(info&&info.gps), lineName:info&&info.lineName, me })); }catch(e){} }
+function clearCache(){ try{ localStorage.removeItem(CKEY); }catch(e){} }
+const CACHE=loadCache();
+const gpsOn=()=> info ? !!info.gps : !!(CACHE&&CACHE.gps);
+
+/* ---- 定位：一打開就開始抓，按打卡時通常已經有位置 ---- */
+let pos=null, watchId=null;
+function startGps(){
+  if(watchId!==null || !navigator.geolocation) return;
+  watchId=navigator.geolocation.watchPosition(p=>{ pos={c:p.coords,t:Date.now()}; }, ()=>{}, {enableHighAccuracy:true,maximumAge:10000,timeout:20000});
+  setTimeout(stopGps, 180000);   // 3 分鐘後停止，省電
+}
+function stopGps(){ if(watchId!==null){ navigator.geolocation.clearWatch(watchId); watchId=null; } }
+if(CACHE && CACHE.gps) startGps();
+
+function showCached(){
+  if(!CACHE || !CACHE.me) return false;
+  me=Object.assign({}, CACHE.me);
+  if(CACHE.date!==todayStr()){ me.inTime=''; me.outTime=''; me.next='上班'; me.shift=undefined; }
+  $('#company').textContent=CACHE.company||'打卡';
+  $('#lineName').textContent=CACHE.lineName||'';
+  showStatus();
+  if(me.shift===undefined) $('#whoShift').textContent='今天：讀取中…';
+  const b=$('#clockBtn'); b.disabled=true; b.dataset.label=b.textContent; b.textContent='準備中…';
+  only('punchCard');
+  return true;
+}
 
 async function start(){
   if(CONFIG.LIFF_ID.startsWith('請') || CONFIG.API.startsWith('請')) return fatal('還沒設定 LIFF_ID 或 API 網址（在這個檔案最下面的 CONFIG）。');
+  const cached = !ready && showCached();
   try{
     await liff.init({ liffId: CONFIG.LIFF_ID });
   }catch(e){ return fatal('LINE 初始化失敗：'+(e.message||e)); }
   if(!liff.isLoggedIn()){ liff.login({ redirectUri: location.href }); return; }
   if(!liff.getIDToken()) return fatal('拿不到 LINE 身分。請管理員在 LIFF 設定把 Scopes 的 openid 打勾。');
+  ready=true;
+  if(cached){ const b=$('#clockBtn'); b.disabled=false; b.textContent=b.dataset.label||b.textContent; }
   try{
     info = await api('me');
     $('#company').textContent = info.company || '打卡';
     document.title = (info.company||'') + ' 打卡';
     $('#lineName').textContent = info.lineName || '';
-    if(info.me){ me=info.me; showStatus(); only('punchCard'); return; }
+    if(info.gps) startGps(); else stopGps();
+    if(info.me){
+      if(!$('#clockBtn').disabled || !cached){ me=info.me; showStatus(); }
+      saveCache(); only('punchCard'); return;
+    }
+    clearCache(); me=null;
     $('#bindEmp').innerHTML = '<option value="">請選擇</option>' + info.emps.map(e=>`<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
     only('bindCard');
-  }catch(err){ fatal(String(err.message||err)); }
+  }catch(err){
+    if(cached) showResult(false, '無法更新今天的狀態：'+String(err.message||err));
+    else fatal(String(err.message||err));
+  }
 }
 
 /* 綁定 */
@@ -282,7 +329,7 @@ $('#bindBtn').onclick = async () => {
   try{
     const r=await api('bind',{ empId:id, pin });
     me=r.me; $('#bindPin').value=''; $('#bindInfo').classList.add('hidden');
-    showStatus(); only('punchCard'); toast('綁定完成');
+    showStatus(); only('punchCard'); saveCache(); toast('綁定完成');
   }catch(err){ fail(String(err.message||err)); }
   finally{ b.disabled=false; b.textContent='綁定'; }
 };
@@ -296,30 +343,32 @@ function showStatus(){
   $('#tIn').textContent=me.inTime||'--:--';
   $('#tOut').textContent=me.outTime||'--:--';
   const g=$('#gpsHint');
-  g.classList.toggle('hidden', !(info&&info.gps));
+  g.classList.toggle('hidden', !gpsOn());
   g.textContent = me.locs && me.locs.length ? '可打卡地點：'+me.locs.join('、') : '需要開啟定位，只能在打卡地點附近打卡';
   const b=$('#clockBtn'); b.textContent=me.next+'打卡'; b.className='btn big '+(me.next==='上班'?'primary':'dark');
 }
 function showResult(ok,title,sub){ const r=$('#result'); r.className='result '+(ok?'ok':'err'); r.innerHTML=`<b>${esc(title)}</b>${sub?`<span>${esc(sub)}</span>`:''}`; }
 function getPos(){
+  if(pos && Date.now()-pos.t < 60000) return Promise.resolve(pos.c);   // 1 分鐘內抓到的位置直接用
+  startGps();
   return new Promise((res,rej)=>{
     if(!navigator.geolocation) return rej('這支手機不支援定位');
-    navigator.geolocation.getCurrentPosition(p=>res(p.coords), e=>rej(e.code===1?'請允許 LINE 使用定位（手機設定 → LINE → 位置）後再打卡':'抓不到定位，請開啟 GPS 再試'),{enableHighAccuracy:true,timeout:12000,maximumAge:0});
+    navigator.geolocation.getCurrentPosition(p=>res(p.coords), e=>rej(e.code===1?'請允許 LINE 使用定位（手機設定 → LINE → 位置）後再打卡':'抓不到定位，請開啟 GPS 再試'),{enableHighAccuracy:true,timeout:12000,maximumAge:30000});
   });
 }
 $('#clockBtn').onclick = async () => {
-  if(!me) return;
+  if(!me || !ready) return;
   const b=$('#clockBtn'); b.disabled=true; const label=b.textContent; b.textContent='打卡中…';
   try{
     let lat=null,lng=null;
-    if(info.gps){ b.textContent='取得定位中…'; const c=await getPos(); lat=c.latitude; lng=c.longitude; b.textContent='打卡中…'; }
+    if(gpsOn()){ b.textContent='取得定位中…'; const c=await getPos(); lat=c.latitude; lng=c.longitude; b.textContent='打卡中…'; }
     const r=await api('clock',{lat,lng});
     const sub=[r.status!=='正常'?(r.note||r.status):'', r.dist!==''?`${r.loc||'公司'}，距離 ${r.dist} 公尺`:''].filter(Boolean).join('，');
     showResult(true, `${r.type}打卡完成　${r.time}`, sub);
-    me=r.me; showStatus();
+    me=r.me; showStatus(); saveCache();
   }catch(err){
     const m=String(err.message||err);
-    if(m.startsWith('UNBOUND:')){ const i=$('#bindInfo'); i.textContent=m.slice(8); i.classList.remove('hidden'); me=null; start(); return; }
+    if(m.startsWith('UNBOUND:')){ clearCache(); const i=$('#bindInfo'); i.textContent=m.slice(8); i.classList.remove('hidden'); me=null; start(); return; }
     showResult(false, m); b.textContent=label;
   }finally{ b.disabled=false; }
 };
