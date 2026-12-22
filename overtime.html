@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<!--
+  LINE 版加班申請頁（放在 GitHub Pages，跟 LINE 打卡同一個 repo）
+  1. 把這個檔案上傳到 LINE 打卡那個 GitHub repo，檔名改成 overtime.html
+     網址會是 https://你的帳號.github.io/repo名稱/overtime.html
+  2. LINE Developers → 打卡用的那個「LINE Login」頻道 → LIFF 分頁 → Add（新增第二個 LIFF）：
+       LIFF app name：加班申請 ／ Size：Full ／ Endpoint URL：上面的 overtime.html 網址
+       Scopes：勾 openid、profile
+  3. 把新的 LIFF ID 和 Apps Script 部署網址（跟 LINE 打卡頁 CONFIG 裡的 API 一樣）填進最下面的 CONFIG。
+  4. LINE 官方帳號圖文選單加一格，連結設成 https://liff.line.me/新的LIFF_ID
+  員工身分沿用 LINE 打卡的綁定：已經用 LINE 打卡的人打開就是本人，不用再綁。
+-->
+<html lang="zh-Hant">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>加班申請</title>
+<style>
+:root{
+  --bg:#eef1f5; --card:#fff; --ink:#1c2430; --muted:#6b7585; --line:#dde2ea; --soft:#f5f7fa;
+  --primary:#1f4fd1; --navy:#1d2b44; --ok:#1f7a4d; --ok-bg:#e5f4ec; --bad:#b42318; --bad-bg:#fdecea;
+  --warn:#a6560f; --warn-bg:#fdf1e3; --radius:12px;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+.hidden{display:none!important}
+.muted{color:var(--muted)}
+h2{font-size:16px;margin:0 0 14px;font-weight:600}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+
+.top{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600}
+.logo{width:22px;height:22px;border-radius:6px;background:var(--navy);display:grid;place-items:center}
+.logo:after{content:"";width:8px;height:8px;border-radius:50%;border:2px solid #fff}
+.pagetag{font-size:13px;color:var(--muted)}
+
+.wrap{max-width:520px;margin:0 auto;padding:18px 14px 48px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:14px}
+.preview{background:var(--warn-bg);color:var(--warn);border:1px solid #f3d3ad;border-radius:9px;padding:9px 12px;font-size:13px;margin-bottom:14px}
+
+.btn{border:1px solid var(--line);background:var(--card);border-radius:9px;padding:8px 14px;cursor:pointer;font-weight:500}
+.btn:hover{background:var(--soft)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.dark{background:var(--navy);border-color:var(--navy);color:#fff}
+.btn.big{width:100%;padding:14px;font-size:17px;border-radius:11px}
+.btn.sm{padding:4px 10px;font-size:13px}
+.btn:disabled{opacity:.55;cursor:default}
+
+.who{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.whoname{font-size:18px;font-weight:600}
+.f{margin-bottom:14px}
+.f > label,.lbl{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+.f input,.f select,.f textarea,.pick{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 11px;background:var(--card);font-size:16px}
+.f textarea{min-height:84px;resize:vertical}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+.seg button{border:1px solid var(--line);background:var(--card);border-radius:9px;padding:9px 4px;cursor:pointer;font-size:14px}
+.seg button.on{background:#e6edfc;border-color:#9fb6ef;color:var(--primary);font-weight:600}
+.sum{display:flex;justify-content:space-between;align-items:baseline;background:var(--soft);border-radius:9px;padding:12px 14px;margin-bottom:14px}
+.sum b{font-size:26px;font-variant-numeric:tabular-nums}
+.sum small{color:var(--muted)}
+.count{float:right;font-size:12px;color:var(--muted)}
+.pin{width:100%;font-size:24px;letter-spacing:10px;text-align:center;padding:10px;border:1px solid var(--line);border-radius:9px;margin-bottom:12px;background:var(--card)}
+.note{font-size:13px;color:var(--muted);margin:0 0 14px}
+.result{border-radius:9px;padding:12px 14px;margin-bottom:14px}
+.result b{display:block;font-size:16px}
+.result.ok{background:var(--ok-bg);color:var(--ok);border:1px solid #bfe2cf}
+.result.err{background:var(--bad-bg);color:var(--bad);border:1px solid #f5c6c0}
+
+.listhead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
+.listhead h2{margin:0}
+.totals{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.tbox{background:var(--soft);border-radius:9px;padding:10px 12px}
+.tbox span{display:block;font-size:13px;color:var(--muted)}
+.tbox b{font-size:22px;font-variant-numeric:tabular-nums}
+.item{border-top:1px solid var(--line);padding:12px 0}
+.item:first-of-type{border-top:0}
+.irow{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.idate{font-weight:600}
+.imeta{font-size:13px;color:var(--muted);margin-top:2px}
+.ireason{font-size:14px;margin-top:6px;word-break:break-word}
+.icomment{font-size:13px;margin-top:6px;padding:6px 10px;background:var(--soft);border-radius:7px}
+.tag{display:inline-block;padding:1px 9px;border-radius:20px;font-size:12px;background:var(--soft);color:var(--muted);white-space:nowrap}
+.tag.待審核{background:var(--warn-bg);color:var(--warn)}
+.tag.核准{background:var(--ok-bg);color:var(--ok)}
+.tag.駁回{background:var(--bad-bg);color:var(--bad)}
+.tag.已撤回{background:#eceef1;color:var(--muted)}
+.empty{color:var(--muted);text-align:center;padding:18px 0;font-size:14px}
+
+.modal{position:fixed;inset:0;background:rgba(20,28,40,.45);display:grid;place-items:center;z-index:20;padding:16px}
+.sheetbox{background:var(--card);border-radius:14px;padding:20px;width:100%;max-width:420px;max-height:90vh;overflow:auto}
+.sheetbox h3{margin:0 0 12px;font-size:16px}
+.sheetbox dl{display:grid;grid-template-columns:80px 1fr;gap:6px 10px;margin:0;font-size:14px}
+.sheetbox dt{color:var(--muted)}
+.sheetbox dd{margin:0;word-break:break-word}
+.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.req{color:var(--bad);margin-left:2px}
+.day{border:1px solid var(--line);border-radius:11px;padding:14px;margin-bottom:12px;background:#fbfcfd}
+.dayhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.dayhead b{font-size:15px}
+.dayhead .dh{font-size:13px;color:var(--muted)}
+.seg.ro button{cursor:default}
+.seg.ro button:not(.on){color:#a4acb8}
+.typehint{font-size:12px;color:var(--muted);margin-top:5px}
+.dayerr{font-size:13px;color:var(--bad);background:var(--bad-bg);border-radius:7px;padding:6px 10px;margin-top:-4px;margin-bottom:12px}
+.f select.empty{color:var(--muted)}
+.addday{width:100%;border:1px dashed #9fb6ef;background:#f3f6fd;color:var(--primary);border-radius:10px;padding:11px;cursor:pointer;font-weight:500;margin-bottom:14px}
+.addday:disabled{opacity:.5;cursor:default}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--navy);color:#fff;padding:10px 16px;border-radius:9px;font-size:14px;opacity:0;pointer-events:none;transition:.2s;z-index:30}
+#toast.show{opacity:1;transform:translateX(-50%)}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo"></span><span id="company">　</span></div>
+  <span class="pagetag">加班申請</span>
+</header>
+
+<main class="wrap">
+  <div id="previewBar" class="preview hidden">預覽模式：還沒填 CONFIG，資料是示範用的。</div>
+
+  <section class="card" id="loadingCard"><span class="muted">載入中…</span></section>
+
+  <section class="card hidden" id="bindCard">
+    <h2>先確認你是誰</h2>
+    <p class="note">第一次使用：選自己的名字、輸入打卡用的 PIN，把你的 LINE 綁定給自己。之後從 LINE 打開就直接是你（跟 LINE 打卡是同一個綁定）。</p>
+    <div id="bindInfo" class="result err hidden"></div>
+    <label class="lbl" for="bindEmp">姓名</label>
+    <select id="bindEmp" class="pick" style="margin-bottom:12px"></select>
+    <label class="lbl" for="bindPin">PIN</label>
+    <input id="bindPin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off">
+    <div id="bindErr" class="result err hidden"></div>
+    <button id="bindBtn" class="btn dark big">確認身分</button>
+  </section>
+
+  <section class="card hidden" id="formCard">
+    <div class="who">
+      <div><div class="muted" style="font-size:13px">申請人</div><div id="whoName" class="whoname"></div></div>
+      <span id="todayTxt" class="muted" style="font-size:13px"></span>
+    </div>
+    <div id="formResult" class="result hidden"></div>
+
+    <div id="days"></div>
+    <button type="button" id="addDay" class="addday">＋ 再加一天</button>
+
+    <div class="sum">
+      <div><div class="muted" style="font-size:13px">加班時數合計</div><small id="sumNote"></small></div>
+      <div><b id="sumHours">0</b> 小時</div>
+    </div>
+    <div class="f">
+      <label>請領方式<span class="req">*</span></label>
+      <div class="seg" id="fComp"></div>
+    </div>
+    <div class="f">
+      <label for="fReason">加班事由<span class="req">*</span> <span class="count" id="reasonCount">0/300</span></label>
+      <textarea id="fReason" maxlength="300" placeholder="例如：月底結帳、趕出貨、客戶臨時需求…"></textarea>
+    </div>
+    <p class="note"><span class="req">*</span> 為必填</p>
+    <div id="formErr" class="result err hidden"></div>
+    <button id="submitBtn" class="btn primary big">送出申請</button>
+  </section>
+  <section class="card hidden" id="listCard">
+    <div class="listhead"><h2>我的申請</h2><span id="monthTxt" class="muted" style="font-size:13px"></span></div>
+    <div class="totals">
+      <div class="tbox"><span>本月已核准</span><b id="totOk">0</b> 小時</div>
+      <div class="tbox"><span>本月待審核</span><b id="totWait">0</b> 小時</div>
+    </div>
+    <div id="list"></div>
+  </section>
+</main>
+
+<div id="modal" class="modal hidden"><div class="sheetbox" id="modalBody"></div></div>
+<div id="toast"></div>
+
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
+<script>
+/* ===================== 設定：只要改這兩行 ===================== */
+const CONFIG = {
+  LIFF_ID: '請貼上 LIFF ID',              // LINE Developers → LIFF 分頁（加班申請那一個）
+  API: '請貼上 Apps Script 部署網址'       // 跟 LINE 打卡頁一樣，結尾是 /exec
+};
+/* ============================================================== */
+/* ===== 共用 ===== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const WD = ['日','一','二','三','四','五','六'];
+const PREVIEW = CONFIG.LIFF_ID.startsWith('請') || CONFIG.API.startsWith('請');
+let liffOk = null;
+function liffReady(){
+  if(!liffOk) liffOk = (async () => {
+    if(typeof liff==='undefined') throw 'LINE 元件載入失敗，請重新打開';
+    try{ await liff.init({ liffId: CONFIG.LIFF_ID }); }catch(e){ throw 'LINE 初始化失敗：'+(e.message||e); }
+    if(!liff.isLoggedIn()){ liff.login({ redirectUri: location.href }); await new Promise(()=>{}); }
+    if(!liff.getIDToken()) throw '拿不到 LINE 身分。請管理員在 LIFF 設定把 Scopes 的 openid 打勾。';
+  })();
+  return liffOk;
+}
+/* 呼叫 Apps Script（用 text/plain 送出，避免跨網域預檢） */
+async function api(action, data){
+  await liffReady();
+  let r;
+  try{ r = await fetch(CONFIG.API, { method:'POST', body: JSON.stringify(Object.assign({ action, idToken: liff.getIDToken() }, data||{})) }); }
+  catch(e){ throw '連不上伺服器，請確認網路後再試'; }
+  let j; try{ j = await r.json(); }catch(e){ throw '伺服器沒有回應，請確認 API 網址與部署設定'; }
+  if(!j.ok){
+    const m=String(j.error||'發生錯誤');
+    if(m.startsWith('TOKEN:')){ toast('LINE 登入已過期，重新載入中…'); setTimeout(()=>location.reload(),900); throw m.slice(6); }
+    throw m;
+  }
+  return j.data;
+}
+/* 頁面其他地方沿用網頁版的函式名稱，這裡轉成 LINE 版的 API */
+async function run(fn, ...a){
+  if(PREVIEW) return MOCK.run(fn, ...a);
+  if(fn==='apiOtInit') return api('otInit');
+  if(fn==='apiBind'){ await api('otBind', { empId:a[0], pin:a[1] }); return { token:'line' }; }
+  if(fn==='apiOtSubmit') return api('otSubmit', { f:a[1] });
+  if(fn==='apiOtCancel') return api('otCancel', { id:a[1] });
+  throw '未知的動作';
+}
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2600); }
+function store(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v);}catch(e){return null;} }
+function canStore(){ try{ localStorage.setItem('_t','1'); const ok=localStorage.getItem('_t')==='1'; localStorage.removeItem('_t'); return ok; }catch(e){ return false; } }
+function dow(d){ return new Date(d+'T12:00:00Z').getUTCDay(); }
+function dlabel(d){ return d.slice(5).replace('-','/') + '（' + WD[dow(d)] + '）'; }
+function addDays(d,n){ const x=new Date(d+'T12:00:00Z'); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); }
+function mins(hm){ const p=String(hm).split(':'); return Number(p[0])*60+Number(p[1]||0); }
+function fmtH(h){ return String(Math.round(h*100)/100); }
+function deviceName(){
+  const u=navigator.userAgent;
+  const os=/iPhone|iPad/.test(u)?'iPhone':/Android/.test(u)?'Android':'電腦';
+  return os + (/\bLine\//i.test(u)?'（LINE）':'');
+}
+function openModal(html){ $('#modalBody').innerHTML=html; $('#modal').classList.remove('hidden'); }
+function closeModal(){ $('#modal').classList.add('hidden'); }
+$('#modal').addEventListener('click', e => { if(e.target.id==='modal') closeModal(); });
+/* LINE 內建瀏覽器會擋 confirm()，改用頁面內確認視窗 */
+function askConfirm(title, bodyHTML, okLabel){
+  return new Promise(res => {
+    openModal(`<h3>${esc(title)}</h3>${bodyHTML}
+      <div class="actions"><button class="btn" id="cfNo">取消</button><button class="btn dark" id="cfYes">${esc(okLabel||'確定')}</button></div>`);
+    $('#cfNo').onclick = () => { closeModal(); res(false); };
+    $('#cfYes').onclick = () => { closeModal(); res(true); };
+  });
+}
+function only(...ids){ ['loadingCard','bindCard','formCard','listCard'].forEach(x=>$('#'+x).classList.toggle('hidden', !ids.includes(x))); }
+
+
+/* ===== 狀態 ===== */
+let INIT=null, TOK='', MINE=[];
+const TYPES=['平日','休息日','國定假日'];   // 例假日不開放申請，不顯示
+const RESTS=[[0,'沒有休息'],[30,'30 分鐘'],[60,'1 小時'],[90,'1.5 小時'],[120,'2 小時']];
+let DAYS=[], seq=0, comp='';
+
+function setComp(v){ comp=v; $('#fComp').querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.v===v)); }
+function dayType(d){ return d && INIT.days && INIT.days[d] ? INIT.days[d] : null; }
+function span(s,e){ let a=mins(s), b=mins(e); if(b<=a) b+=1440; return [a,b]; }
+function hoursOf(d){
+  if(!d.start || !d.end || d.rest==='') return 0;
+  const t=dayType(d.date); if(t && INIT.blocked.includes(t.type)) return 0;
+  const [a,b]=span(d.start,d.end), u=INIT.unit||30;
+  return Math.floor(Math.max(0,b-a-Number(d.rest))/u)*u/60;
+}
+/** 預設休息：平日 30 分；休息日／國定假日的時間有包含 12:00–13:00 才 30 分，否則 0；時間還沒填就先空著 */
+function autoRest(d){
+  const t=dayType(d.date); if(!t) return '';
+  if(t.type==='平日') return 30;
+  if(!d.start || !d.end) return '';
+  const [a,b]=span(d.start,d.end);
+  return ((a<=720 && b>=780) || (a<=2160 && b>=2220)) ? 30 : 0;
+}
+function applyAuto(d){
+  const v=autoRest(d);
+  if(v!==d.auto){ d.auto=v; d.rest = v===''?'':String(v); }
+}
+
+function newDay(prev){
+  const d={ k:++seq, date:'', start:'', end:'', rest:'', auto:null };
+  if(prev){
+    const nx=prev.date ? addDays(prev.date,1) : '';
+    d.date = nx && nx<=INIT.maxDate ? nx : ''; d.start=prev.start; d.end=prev.end;
+  } else d.date=INIT.today;
+  applyAuto(d);
+  return d;
+}
+
+function typeInfo(d){
+  const t=dayType(d.date), blocked=!!(t && INIT.blocked.includes(t.type));
+  const hint=!d.date?'選好日期後自動帶入':t?('依公司行事曆：'+dlabel(d.date)+' 是'+t.type+(t.note?'（'+t.note+'）':'')):'超出可申請的日期範圍';
+  return { t, blocked, hint, err: blocked ? dlabel(d.date)+' 是'+t.type+'，不開放申請。如需在這天加班請找主管。' : '' };
+}
+function hoursTxt(d){ const h=hoursOf(d), cross=d.start&&d.end&&mins(d.end)<=mins(d.start); return (h?fmtH(h)+' 小時':'')+(cross?'・跨日':''); }
+function dayHTML(d,i){
+  const restOpts='<option value="">請選擇</option>'+RESTS.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
+  return `<div class="day" data-k="${d.k}">
+    <div class="dayhead"><b>${DAYS.length>1?'第 '+(i+1)+' 天':'加班內容'}</b>
+      <span><span class="dh"></span>
+      ${DAYS.length>1?`<button type="button" class="btn sm" data-del="${d.k}" style="margin-left:8px">移除</button>`:''}</span></div>
+    <div class="f">
+      <label>加班類別<span class="req">*</span></label>
+      <div class="seg ro">${TYPES.map(x=>`<button type="button" tabindex="-1" data-t="${x}">${x}</button>`).join('')}</div>
+      <div class="typehint"></div>
+    </div>
+    <div class="dayerr hidden"></div>
+    <div class="f"><label>加班日期<span class="req">*</span></label>
+      <input type="date" data-f="date" value="${esc(d.date)}" min="${INIT.minDate}" max="${INIT.maxDate}"></div>
+    <div class="two">
+      <div class="f"><label>開始時間<span class="req">*</span></label><input type="time" step="300" data-f="start" value="${esc(d.start)}"></div>
+      <div class="f"><label>結束時間<span class="req">*</span></label><input type="time" step="300" data-f="end" value="${esc(d.end)}"></div>
+    </div>
+    <div class="f" style="margin-bottom:0"><label>中間休息（不計入加班）<span class="req">*</span></label>
+      <select data-f="rest">${restOpts}</select></div>
+  </div>`;
+}
+/* 只更新類別、休息、時數，不重畫輸入框（避免輸入時跳掉） */
+function updateDay(d){
+  const box=$(`.day[data-k="${d.k}"]`); if(!box) return;
+  const ti=typeInfo(d);
+  box.querySelectorAll('.seg.ro button').forEach(b=>b.classList.toggle('on', !!ti.t && ti.t.type===b.dataset.t));
+  box.querySelector('.typehint').textContent=ti.hint;
+  const er=box.querySelector('.dayerr'); er.textContent=ti.err; er.classList.toggle('hidden', !ti.err);
+  const r=box.querySelector('select[data-f=rest]'); if(r.value!==d.rest) r.value=d.rest; r.classList.toggle('empty', d.rest==='');
+  box.querySelector('.dh').textContent=hoursTxt(d);
+}
+function refreshSums(){
+  DAYS.forEach(d=>{ const el=$(`.day[data-k="${d.k}"] .dh`); if(el) el.textContent=hoursTxt(d); });
+  $('#sumHours').textContent=fmtH(DAYS.reduce((a,d)=>a+hoursOf(d),0));
+}
+function renderDays(){
+  $('#days').innerHTML=DAYS.map(dayHTML).join('');
+  DAYS.forEach(updateDay);
+  $('#addDay').disabled = DAYS.length>=INIT.maxDays;
+  $('#sumNote').textContent=(DAYS.length>1?DAYS.length+' 天・':'')+'以 '+(INIT.unit||30)+' 分鐘為單位計算';
+  refreshSums();
+}
+function onField(e){
+  const box=e.target.closest('.day'); if(!box) return;
+  const d=DAYS.find(x=>x.k==box.dataset.k), f=e.target.dataset.f; if(!d||!f) return;
+  d[f]=e.target.value;
+  if(f!=='rest') applyAuto(d);
+  updateDay(d); refreshSums();
+}
+$('#days').addEventListener('input', onField);
+$('#days').addEventListener('change', onField);
+$('#days').addEventListener('click', e => {
+  const b=e.target.closest('[data-del]'); if(!b) return;
+  DAYS=DAYS.filter(x=>x.k!=b.dataset.del); renderDays();
+});
+$('#addDay').onclick = () => { DAYS.push(newDay(DAYS[DAYS.length-1])); renderDays(); };
+
+/* ===== 啟動 ===== */
+async function boot(){
+  $('#previewBar').classList.toggle('hidden', !PREVIEW);
+  try{
+    INIT = await run('apiOtInit', TOK);
+    $('#company').textContent = INIT.company || '加班申請';
+    document.title = (INIT.company ? INIT.company+' ' : '') + '加班申請';
+    if(INIT.unbound){
+      if(TOK){ TOK=''; $('#bindInfo').textContent='你的 LINE 綁定已被解除，請重新確認身分。'; $('#bindInfo').classList.remove('hidden'); }
+      $('#bindEmp').innerHTML = '<option value="">請選擇</option>' + INIT.emps.map(e=>`<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
+      only('bindCard'); return;
+    }
+    TOK='line'; showForm();
+  }catch(err){
+    $('#loadingCard').innerHTML = `<div class="result err">${esc(err)}</div>`;
+  }
+}
+
+function resetForm(){
+  DAYS=[newDay()]; renderDays();
+  setComp(INIT.comps[0]);
+  $('#fReason').value=''; $('#reasonCount').textContent='0/300';
+}
+function showForm(){
+  $('#whoName').textContent = INIT.me.name;
+  $('#todayTxt').textContent = '今天 ' + dlabel(INIT.today);
+  $('#fComp').innerHTML = INIT.comps.map(v=>`<button type="button" data-v="${esc(v)}">${esc(v)}</button>`).join('');
+  $('#fComp').onclick = e => { const b=e.target.closest('button'); if(b) setComp(b.dataset.v); };
+  resetForm();
+  MINE = INIT.mine || []; renderList();
+  only('formCard','listCard');
+}
+$('#fReason').addEventListener('input', () => $('#reasonCount').textContent = $('#fReason').value.length + '/300');
+
+/* ===== 綁定（沿用打卡系統的 apiBind） ===== */
+$('#bindPin').addEventListener('keydown', e => { if(e.key==='Enter') $('#bindBtn').click(); });
+$('#bindBtn').onclick = async () => {
+  const id=$('#bindEmp').value, pin=$('#bindPin').value.trim(), e=$('#bindErr');
+  const fail = m => { e.textContent=m; e.classList.remove('hidden'); };
+  e.classList.add('hidden');
+  if(!id) return fail('請先選擇自己的名字');
+  if(!/^\d{4,8}$/.test(pin)) return fail('請輸入 4–8 位數字的 PIN');
+  const name=$('#bindEmp').selectedOptions[0].textContent;
+  if(!(await askConfirm(`確定你是「${name}」嗎？`, `<p class="note" style="margin:0">確認後你的 LINE 就綁定給「${esc(name)}」，LINE 打卡也會一起用這個綁定。</p>`, '確定'))) return;
+  const b=$('#bindBtn'); b.disabled=true; b.textContent='確認中…';
+  try{
+    const r = await run('apiBind', id, pin, deviceName());
+    TOK=r.token; $('#bindPin').value=''; $('#bindInfo').classList.add('hidden');
+    INIT = await run('apiOtInit', TOK); showForm(); toast('身分確認完成');
+  }catch(err){ fail(String(err)); }
+  finally{ b.disabled=false; b.textContent='確認身分'; }
+};
+
+function handleErr(err, box){
+  err=String(err);
+  if(err.startsWith('UNBOUND:')){ TOK=''; boot(); return; }
+  box.textContent=err; box.classList.remove('hidden');
+}
+
+/* ===== 送出 ===== */
+$('#submitBtn').onclick = async () => {
+  const errBox=$('#formErr'); errBox.classList.add('hidden'); $('#formResult').classList.add('hidden');
+  const fail = m => { errBox.textContent=m; errBox.classList.remove('hidden'); };
+  const reason=$('#fReason').value.trim();
+  for(let i=0;i<DAYS.length;i++){
+    const d=DAYS[i], n=DAYS.length>1?'第 '+(i+1)+' 天：':'';
+    if(!d.date) return fail(n+'請選擇加班日期');
+    const t=dayType(d.date);
+    if(!t) return fail(n+'日期只能在 '+INIT.minDate+' 到 '+INIT.maxDate+' 之間');
+    if(INIT.blocked.includes(t.type)) return fail(n+dlabel(d.date)+' 是'+t.type+'，不開放申請');
+    if(!d.start) return fail(n+'請填寫開始時間');
+    if(!d.end) return fail(n+'請填寫結束時間');
+    if(d.rest==='') return fail(n+'請選擇中間休息');
+    const h=hoursOf(d);
+    if(h<=0) return fail(n+'扣掉休息後加班時數不足 '+(INIT.unit||30)+' 分鐘');
+    if(h>INIT.maxHours) return fail(n+'單日加班不能超過 '+INIT.maxHours+' 小時');
+    for(let j=0;j<i;j++){ const o=DAYS[j]; if(o.date===d.date){ const x=span(o.start,o.end), y=span(d.start,d.end); if(x[0]<y[1]&&y[0]<x[1]) return fail(n+'和第 '+(j+1)+' 天的時間重疊'); } }
+  }
+  if(!comp) return fail('請選擇請領方式');
+  if(reason.length<2) return fail('請填寫加班事由');
+  const total=DAYS.reduce((a,d)=>a+hoursOf(d),0);
+  const rows=DAYS.map(d=>{ const cross=mins(d.end)<=mins(d.start);
+    return `<dt>${esc(dlabel(d.date))}</dt><dd>${esc(dayType(d.date).type)}・${esc(d.start)}–${cross?'隔天 ':''}${esc(d.end)}${Number(d.rest)?`（休 ${d.rest} 分）`:''}・<b>${fmtH(hoursOf(d))}</b> 小時</dd>`; }).join('');
+  const ok = await askConfirm(DAYS.length>1?`確認送出 ${DAYS.length} 天加班申請`:'確認送出加班申請', `<dl>${rows}
+    <dt>合計</dt><dd><b>${fmtH(total)}</b> 小時</dd>
+    <dt>請領方式</dt><dd>${esc(comp)}</dd>
+    <dt>事由</dt><dd>${esc(reason)}</dd></dl>`, '送出');
+  if(!ok) return;
+  const b=$('#submitBtn'); b.disabled=true; b.textContent='送出中…';
+  try{
+    const r = await run('apiOtSubmit', TOK, { days:DAYS.map(d=>({date:d.date,start:d.start,end:d.end,rest:Number(d.rest)})), comp, reason });
+    MINE = r.mine; renderList();
+    const res=$('#formResult'); res.className='result ok';
+    res.innerHTML=`<b>已送出 ${r.count} 筆，等待主管審核</b><span>共 ${fmtH(r.hours)} 小時，請領方式：${esc(comp)}${r.notified?'。已用 LINE 通知主管':''}</span>`;
+    resetForm(); window.scrollTo({top:0,behavior:'smooth'}); toast('申請已送出');
+  }catch(err){ handleErr(err, errBox); }
+  finally{ b.disabled=false; b.textContent='送出申請'; }
+};
+
+/* ===== 我的申請 ===== */
+function renderList(){
+  const ym=INIT.today.slice(0,7);
+  $('#monthTxt').textContent = Number(ym.slice(5)) + ' 月';
+  const sum = st => MINE.filter(r=>r.date.slice(0,7)===ym && r.status===st).reduce((a,r)=>a+r.hours,0);
+  $('#totOk').textContent=fmtH(sum('核准')); $('#totWait').textContent=fmtH(sum('待審核'));
+  if(!MINE.length){ $('#list').innerHTML='<div class="empty">還沒有加班申請</div>'; return; }
+  $('#list').innerHTML = MINE.map(r=>{
+    const cross = mins(r.end)<=mins(r.start);
+    return `<div class="item">
+      <div class="irow"><span class="idate">${esc(dlabel(r.date))}　${esc(r.start)}–${cross?'隔天 ':''}${esc(r.end)}</span><span class="tag ${esc(r.status)}">${esc(r.status)}</span></div>
+      <div class="irow"><span class="imeta">${fmtH(r.hours)} 小時・${esc(r.type)}・${esc(r.comp)}${r.timing?'・'+esc(r.timing):''}</span>
+        ${r.status==='待審核'?`<button class="btn sm" data-cancel="${esc(r.id)}">撤回</button>`:''}</div>
+      <div class="ireason">${esc(r.reason)}</div>
+      ${r.comment||r.reviewer?`<div class="icomment">${r.reviewer?esc(r.reviewer)+'：':''}${esc(r.comment||r.status)}</div>`:''}
+    </div>`;
+  }).join('');
+}
+$('#list').addEventListener('click', async e => {
+  const b=e.target.closest('[data-cancel]'); if(!b) return;
+  const r=MINE.find(x=>x.id===b.dataset.cancel);
+  if(!(await askConfirm('撤回這筆申請？', `<p class="note" style="margin:0">${esc(dlabel(r.date))} ${esc(r.start)}–${esc(r.end)}，${fmtH(r.hours)} 小時。撤回後要重新申請。</p>`, '撤回'))) return;
+  b.disabled=true;
+  try{ MINE = await run('apiOtCancel', TOK, r.id); renderList(); toast('已撤回'); }
+  catch(err){ b.disabled=false; toast(String(err).replace(/^UNBOUND:/,'')); }
+});
+
+
+/* ===== 預覽模式用的示範資料（部署到 Apps Script 後不會用到） ===== */
+const MOCK = (() => {
+  const now=new Date(); const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+  const add=(d,n)=>{ const x=new Date(d+'T12:00:00Z'); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); };
+  const cal={ [today.slice(0,4)+'-12-25']:{type:'國定假日',note:'行憲紀念日（示範）'}, [String(+today.slice(0,4)+1)+'-01-01']:{type:'國定假日',note:'元旦'} };
+  const dt=d=>{ if(cal[d]) return cal[d]; const w=new Date(d+'T12:00:00Z').getUTCDay(); return {type:w===0?'例假日':w===6?'休息日':'平日', note:''}; };
+  const minDate=add(today,-31), maxDate=add(today,60), days={};
+  for(let d=minDate; d<=maxDate; d=add(d,1)) days[d]=dt(d);
+  const wd=n=>{ let d=today, k=0; while(k<n){ d=add(d,-1); if(dt(d).type==='平日') k++; } return d; };
+  let mine = [
+    {id:'OT1', at:'', date:wd(2), start:'18:30', end:'21:00', rest:0, hours:2.5, type:'平日', comp:'加班費', reason:'月底結帳，對帳單整理', timing:'事後', status:'核准', reviewer:'王主管', comment:'辛苦了'},
+    {id:'OT2', at:'', date:wd(1), start:'19:00', end:'21:00', rest:0, hours:2, type:'平日', comp:'補休', reason:'協助倉庫盤點', timing:'事後', status:'待審核', reviewer:'', comment:''}
+  ];
+  const wait = v => new Promise(r=>setTimeout(()=>r(v), 350));
+  return { run(fn, ...a){
+    if(fn==='apiOtInit') return wait({ company:'示範公司', today, now:Date.now(), unit:30, maxHours:12, maxDays:31, minDate, maxDate,
+      comps:['補休','加班費'], blocked:['例假日'], days, me:{id:'E001', name:'小明'}, mine:mine.slice() });
+    if(fn==='apiOtSubmit'){ const f=a[1]; let total=0;
+      f.days.forEach((d,i)=>{ let s=mins(d.start), e=mins(d.end); if(e<=s) e+=1440; const hours=Math.floor((e-s-d.rest)/30)*30/60; total+=hours;
+        mine.unshift(Object.assign({id:'OT'+Date.now()+i, hours, type:dt(d.date).type, comp:f.comp, reason:f.reason, timing:'事前', status:'待審核', reviewer:'', comment:''}, d)); });
+      mine.sort((x,y)=>(y.date+y.start).localeCompare(x.date+x.start));
+      return wait({ count:f.days.length, hours:total, notified:true, mine:mine.slice() }); }
+    if(fn==='apiOtCancel'){ mine=mine.map(r=>r.id===a[1]?Object.assign({},r,{status:'已撤回'}):r); return wait(mine.slice()); }
+    return Promise.reject('預覽模式不支援');
+  }};
+})();
+
+boot();
+</script>
+</body>
+</html>
