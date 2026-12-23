@@ -222,15 +222,17 @@ table{border-collapse:collapse;width:100%}
 <div id="modal" class="modal hidden"><div class="sheetbox" id="modalBody"></div></div>
 <div id="toast"></div>
 
-<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
-<script src="config.js"></script>  <!-- LIFF ID 和 API 網址都寫在同一個資料夾的 config.js -->
+<!-- defer：先把畫面畫出來，LINE 元件和設定在背景下載（以前會卡住整個畫面，網路慢時一片空白） -->
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8" defer></script>
+<script src="config.js" defer></script>  <!-- LIFF ID 和 API 網址都寫在同一個資料夾的 config.js -->
 <script>
 /* 設定不用改這個檔案：LIFF ID 和 API 網址寫在同一個 GitHub 資料夾的 config.js */
-const APP = window.APP_CONFIG || {};
-const CONFIG = {
-  LIFF_ID: APP.LIFF_CLOCK || '請貼上 LIFF ID',
-  API: APP.API || '請貼上 Apps Script 部署網址'
-};
+const CONFIG = { LIFF_ID: '請貼上 LIFF ID', API: '請貼上 Apps Script 部署網址' };
+function readConfig(){   // config.js 是 defer 載入，等它跑完再讀
+  const APP = window.APP_CONFIG || {};
+  CONFIG.LIFF_ID = APP.LIFF_CLOCK || '請貼上 LIFF ID';
+  CONFIG.API = APP.API || '請貼上 Apps Script 部署網址';
+}
 /* ============================================================== */
 
 const $ = s => document.querySelector(s);
@@ -296,9 +298,13 @@ function showCached(){
   return true;
 }
 
+let EARLY=null;   // 一打開就先顯示上次的畫面，不等 LINE 元件
 async function start(){
+  readConfig();
+  if(typeof liff==='undefined') return fatal('LINE 元件載入失敗，可能是網路不穩。請關掉頁面再開一次。');
   if(CONFIG.LIFF_ID.startsWith('請') || CONFIG.API.startsWith('請')) return fatal('還沒設定 LIFF ID 或 API 網址：請確認 GitHub 上有 config.js，而且裡面已經填好。');
-  const cached = !ready && showCached();
+  const cached = !ready && (EARLY!=null ? EARLY : showCached());
+  EARLY=null;
   try{
     await liff.init({ liffId: CONFIG.LIFF_ID });
   }catch(e){ return fatal('LINE 初始化失敗：'+(e.message||e)); }
@@ -389,7 +395,16 @@ $('#clockBtn').onclick = async () => {
   }finally{ b.disabled=false; }
 };
 
-start();
+EARLY = showCached();
+/* 載入太久的提示 */
+const T0=Date.now();
+const slow=setInterval(()=>{
+  const l=$('#loadingCard'); if(!l || l.classList.contains('hidden')){ clearInterval(slow); return; }
+  const sec=Math.round((Date.now()-T0)/1000);
+  if(sec>=8) l.innerHTML=`網路比較慢，還在連線中…（${sec} 秒）${sec>=20?'<br><small>可能是訊號不好，可以換 Wi-Fi 或關掉頁面再開一次。</small>':''}<br><button class="btn sm" style="margin-top:10px" onclick="location.reload()">重新整理</button>`;
+  if(sec>=60) clearInterval(slow);
+},1000);
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', start); else start();
 
 const fixCall=(a,x)=>api(a, a==='fixSubmit'?{f:x}:a==='fixCancel'?{no:x}:a==='fixDay'?{date:x}:{});
 /* ===== 補刷卡申請單（人資核准後才會寫進打卡記錄） ===== */
@@ -407,6 +422,7 @@ async function openFix(){
   openModal(`<h3>補刷卡申請單</h3>
     <p class="note" style="margin:0 0 12px">忘了打卡或打卡機異常時申請。人資核准後才會補進打卡記錄，結果請到「簽核結果查詢」查看。</p>
     <label class="lbl">日期<span class="req">*</span></label><label class="fxfld"><span id="fxDateTx"></span><input id="fxDate" type="date" max="${t}" min="${md2(t,-31)}" value="${t}"></label>
+    <div id="fxDup" class="result err hidden" style="margin:-4px 0 12px"></div>
     <div id="fxDay" class="fxday"><span class="muted">載入班表中…</span></div>
     <label class="lbl">補哪一張卡<span class="req">*</span></label>
     <div class="seg"><label><input type="radio" name="fxType" value="上班" checked> 上班</label><label><input type="radio" name="fxType" value="下班"> 下班</label></div>
@@ -420,13 +436,22 @@ async function openFix(){
   $('#fxNo').onclick=closeModal;
   $('#fxDate').onchange=fxLoadDay;
   $('#fxTime').oninput=$('#fxTime').onchange=()=>{ FXD.edited=true; fxShowTime(); };
-  document.querySelectorAll('input[name=fxType]').forEach(x=>x.onchange=fxAutoTime);
+  document.querySelectorAll('input[name=fxType]').forEach(x=>x.onchange=()=>{ fxAutoTime(); fxDupCheck(); });
   fxLoadDay();
   $('#fxGo').onclick=fxSubmit;
   $('#fxList').onclick=fxCancel;
-  try{ $('#fxList').innerHTML=fxListHTML(await fixCall('fixList')); }catch(e){ $('#fxList').innerHTML='<p class="muted">'+esc(e.message||e)+'</p>'; }
+  try{ FXL=await fixCall('fixList'); $('#fxList').innerHTML=fxListHTML(FXL); fxDupCheck(); }catch(e){ $('#fxList').innerHTML='<p class="muted">'+esc(e.message||e)+'</p>'; }
 }
-let FXD={};
+let FXD={}, FXL=[];
+function fxDupCheck(){   // 同一天同一張卡已經送過（待簽核或已核准）就先提醒
+  const d=$('#fxDate').value, t=(document.querySelector('input[name=fxType]:checked')||{}).value;
+  const dup=FXL.find(r=>r.date===d && r.type===t && (r.status==='待審核'||r.status==='核准'));
+  const w=$('#fxDup'); if(!w) return dup;
+  w.classList.toggle('hidden',!dup);
+  if(dup) w.textContent=`你已經送過 ${d.slice(5).replace('-','/')} ${t}卡的補刷卡申請單（${dup.status==='核准'?'已核准':'待人資簽核'}${dup.time?'，補打卡時間 '+dup.time:''}），不用再送。`+(dup.status==='待審核'?'時間填錯的話，請先在下面「我的申請」撤回再重送。':'');
+  $('#fxGo').disabled=!!dup;
+  return dup;
+}
 function fxShowTime(){ const v=$('#fxTime').value, s=$('#fxTimeTx'); s.textContent=v||'請選時間'; s.classList.toggle('ph',!v); }
 function fxAutoTime(){
   if(FXD.edited || !FXD.day || !FXD.day.shift) return;
@@ -454,29 +479,30 @@ async function fxLoadDay(){
   // 只缺一張卡時，自動選那一張
   if(r.inTime && !r.outTime) document.querySelector('input[name=fxType][value=下班]').checked=true;
   if(!r.inTime && r.outTime) document.querySelector('input[name=fxType][value=上班]').checked=true;
-  fxAutoTime();
+  fxAutoTime(); fxDupCheck();
 }
 function md2(d,n){ const x=new Date(d+'T12:00:00Z'); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); }
 function fxErr(m){ const e=$('#fxErr'); e.textContent=m; e.classList.toggle('hidden',!m); }
 async function fxSubmit(){
   const v=n=>{ const c=document.querySelector('input[name='+n+']:checked'); return c?c.value:''; };
   const f={ date:$('#fxDate').value, type:v('fxType'), time:$('#fxTime').value, reason:v('fxWhy'), note:$('#fxNote').value.trim() };
+  if(fxDupCheck()) return;
   if(!f.date) return fxErr('請選日期');
   if(!f.time) return fxErr('請填補打卡時間');
   if(!f.reason) return fxErr('請選原因');
   fxErr('');
   const b=$('#fxGo'); b.disabled=true; b.textContent='送出中…';
   try{
-    $('#fxList').innerHTML=fxListHTML(await fixCall('fixSubmit', f));
+    FXL=await fixCall('fixSubmit', f); $('#fxList').innerHTML=fxListHTML(FXL);
     $('#fxTime').value=''; FXD.edited=false; fxShowTime(); $('#fxNote').value=''; document.querySelectorAll('input[name=fxWhy]').forEach(x=>x.checked=false);
     toast('已送出，等人資審核');
   }catch(e){ fxErr(String(e.message||e).replace(/^UNBOUND:/,'')); }
-  finally{ b.disabled=false; b.textContent='送出申請'; }
+  finally{ b.disabled=false; b.textContent='送出申請'; fxDupCheck(); }
 }
 async function fxCancel(e){
   const no=e.target.dataset && e.target.dataset.fxc; if(!no) return;
   e.target.disabled=true;
-  try{ $('#fxList').innerHTML=fxListHTML(await fixCall('fixCancel', no)); toast('已撤回'); }
+  try{ FXL=await fixCall('fixCancel', no); $('#fxList').innerHTML=fxListHTML(FXL); fxDupCheck(); toast('已撤回'); }
   catch(err){ e.target.disabled=false; toast(String(err.message||err)); }
 }
 $('#fixBtn').onclick=openFix;
