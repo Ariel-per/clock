@@ -131,10 +131,10 @@ h2{font-size:16px;margin:0 0 14px;font-weight:600}
 
   <section class="card hidden" id="bindCard">
     <h2>先確認你是誰</h2>
-    <p class="note">第一次使用：選自己的名字、輸入打卡用的 PIN，把你的 LINE 綁定給自己。之後從 LINE 打開就直接是你（跟 LINE 打卡是同一個綁定）。</p>
+    <p class="note">第一次使用：輸入自己的工號和打卡用的 PIN，把你的 LINE 綁定給自己。之後從 LINE 打開就直接是你（跟 LINE 打卡是同一個綁定）。</p>
     <div id="bindInfo" class="result err hidden"></div>
-    <label class="lbl" for="bindEmp">姓名</label>
-    <select id="bindEmp" class="pick" style="margin-bottom:12px"></select>
+    <label class="lbl" for="bindEmp">工號</label>
+    <input id="bindEmp" class="pick" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="請輸入你的工號" style="margin-bottom:12px">
     <label class="lbl" for="bindPin">PIN</label>
     <input id="bindPin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off">
     <div id="bindErr" class="result err hidden"></div>
@@ -365,7 +365,6 @@ async function boot(){
     document.title = (INIT.company ? INIT.company+' ' : '') + '加班申請';
     if(INIT.unbound){
       if(TOK){ TOK=''; $('#bindInfo').textContent='你的 LINE 綁定已被解除，請重新確認身分。'; $('#bindInfo').classList.remove('hidden'); }
-      $('#bindEmp').innerHTML = '<option value="">請選擇</option>' + INIT.emps.map(e=>`<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
       only('bindCard'); return;
     }
     TOK='line'; showForm();
@@ -393,12 +392,12 @@ $('#fReason').addEventListener('input', () => $('#reasonCount').textContent = $(
 /* ===== 綁定（沿用打卡系統的 apiBind） ===== */
 $('#bindPin').addEventListener('keydown', e => { if(e.key==='Enter') $('#bindBtn').click(); });
 $('#bindBtn').onclick = async () => {
-  const id=$('#bindEmp').value, pin=$('#bindPin').value.trim(), e=$('#bindErr');
+  const id=$('#bindEmp').value.trim(), pin=$('#bindPin').value.trim(), e=$('#bindErr');
   const fail = m => { e.textContent=m; e.classList.remove('hidden'); };
   e.classList.add('hidden');
-  if(!id) return fail('請先選擇自己的名字');
+  if(!id) return fail('請輸入你的工號');
   if(!/^\d{4,8}$/.test(pin)) return fail('請輸入 4–8 位數字的 PIN');
-  const name=$('#bindEmp').selectedOptions[0].textContent;
+  const name='工號 '+id;
   if(!(await askConfirm(`確定你是「${name}」嗎？`, `<p class="note" style="margin:0">確認後你的 LINE 就綁定給「${esc(name)}」，LINE 打卡也會一起用這個綁定。</p>`, '確定'))) return;
   const b=$('#bindBtn'); b.disabled=true; b.textContent='確認中…';
   try{

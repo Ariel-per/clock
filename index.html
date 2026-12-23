@@ -175,10 +175,10 @@ table{border-collapse:collapse;width:100%}
 
   <section class="card hidden" id="bindCard">
     <h2>綁定你的 LINE</h2>
-    <p class="note" style="margin:0 0 14px">第一次使用：選自己的名字、輸入 PIN。綁定後從 LINE 打開就直接是你的打卡頁，換手機也不用重綁（同一個 LINE 帳號）。</p>
+    <p class="note" style="margin:0 0 14px">第一次使用：輸入自己的工號和 PIN。綁定後從 LINE 打開就直接是你的打卡頁，換手機也不用重綁（同一個 LINE 帳號）。</p>
     <div id="bindInfo" class="result err hidden"></div>
-    <label class="lbl" for="bindEmp">姓名</label>
-    <select id="bindEmp" class="pick"></select>
+    <label class="lbl" for="bindEmp">工號</label>
+    <input id="bindEmp" class="pick" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="請輸入你的工號">
     <label class="lbl" for="bindPin">PIN（4–8 位數字，向管理員索取）</label>
     <input id="bindPin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off">
     <div id="bindErr" class="result err hidden"></div>
@@ -300,7 +300,6 @@ async function start(){
       saveCache(); only('punchCard'); return;
     }
     clearCache(); me=null;
-    $('#bindEmp').innerHTML = '<option value="">請選擇</option>' + info.emps.map(e=>`<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
     only('bindCard');
   }catch(err){
     if(cached) showResult(false, '無法更新今天的狀態：'+String(err.message||err));
@@ -318,12 +317,12 @@ function askConfirm(title, text, okLabel){
   });
 }
 $('#bindBtn').onclick = async () => {
-  const id=$('#bindEmp').value, pin=$('#bindPin').value.trim(), e=$('#bindErr');
+  const id=$('#bindEmp').value.trim(), pin=$('#bindPin').value.trim(), e=$('#bindErr');
   e.classList.add('hidden');
   const fail=m=>{ e.textContent=m; e.classList.remove('hidden'); };
-  if(!id) return fail('請先選擇自己的名字');
+  if(!id) return fail('請輸入你的工號');
   if(!/^\d{4,8}$/.test(pin)) return fail('請輸入 4–8 位數字的 PIN');
-  const name=$('#bindEmp').selectedOptions[0].textContent;
+  const name='工號 '+id;
   if(!(await askConfirm(`把你的 LINE 綁定給「${name}」？`, '綁定後只能用這個 LINE 帳號替這位員工打卡。', '確定綁定'))) return;
   const b=$('#bindBtn'); b.disabled=true; b.textContent='綁定中…';
   try{
