@@ -156,6 +156,12 @@ table{border-collapse:collapse;width:100%}
 .loading{padding:30px;text-align:center;color:var(--muted)}
 @media (max-width:700px){.stats{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr}.adm{padding:12px}}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
+.fxlist{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.fxrow{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);border-radius:9px;padding:9px 11px}
+.seg{display:flex;gap:8px;margin-bottom:12px}.seg label{flex:1;border:1px solid var(--line);border-radius:9px;padding:10px;text-align:center;cursor:pointer;font-size:15px}
+.seg label:has(input:checked){border-color:var(--navy);background:var(--soft);font-weight:600}.seg input{margin:0 6px 0 0}
+#fixBtn{margin-top:10px}
+.tag.fxno{background:#fdecec;color:#b42318}
 </style>
 </head>
 <body>
@@ -196,6 +202,7 @@ table{border-collapse:collapse;width:100%}
       <div class="tbox"><span>今日下班</span><b id="tOut">--:--</b></div>
     </div>
     <button id="clockBtn" class="btn primary big">上班打卡</button>
+    <button id="fixBtn" class="btn big">補卡申請（忘打卡、刷卡異常）</button>
     <ul class="hint">
       <li>打卡時間以伺服器為準</li>
       <li id="gpsHint" class="hidden"></li>
@@ -375,6 +382,61 @@ $('#clockBtn').onclick = async () => {
 };
 
 start();
+
+const fixCall=(a,x)=>api(a, a==='fixSubmit'?{f:x}:a==='fixCancel'?{no:x}:{});
+/* ===== 補卡申請（人資核准後才會寫進打卡記錄） ===== */
+const fxToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()+offset));
+const FX_TAG={'待審核':'遲到','核准':'正常','駁回':'fxno','已撤回':''};
+function fxListHTML(list){
+  if(!list || !list.length) return '<p class="muted" style="font-size:13px;margin:6px 0 0">還沒有申請記錄</p>';
+  return '<div class="fxlist">'+list.map(r=>`<div class="fxrow">
+    <div><b>${esc(md(r.date))} ${esc(r.type)} ${esc(r.time)}</b> <span class="tag ${FX_TAG[r.status]||''}">${esc(r.status)}</span>
+    <div class="muted" style="font-size:12px">${esc(r.reason)}${r.note?'：'+esc(r.note):''}${r.comment?'<br>人資：'+esc(r.comment):''}</div></div>
+    ${r.status==='待審核'?`<button class="btn sm" data-fxc="${esc(r.no)}">撤回</button>`:''}</div>`).join('')+'</div>';
+}
+async function openFix(){
+  const t=fxToday();
+  openModal(`<h3>補卡申請</h3>
+    <p class="note" style="margin:0 0 12px">忘了打卡或打卡機異常時申請。人資核准後才會補進打卡記錄，結果會用 LINE 通知你。</p>
+    <label class="lbl">日期</label><input id="fxDate" class="pick" type="date" max="${t}" min="${md2(t,-31)}" value="${t}">
+    <label class="lbl">補哪一張卡</label>
+    <div class="seg"><label><input type="radio" name="fxType" value="上班" checked> 上班</label><label><input type="radio" name="fxType" value="下班"> 下班</label></div>
+    <label class="lbl">實際時間</label><input id="fxTime" class="pick" type="time">
+    <label class="lbl">原因</label>
+    <div class="seg"><label><input type="radio" name="fxWhy" value="忘打卡"> 忘打卡</label><label><input type="radio" name="fxWhy" value="刷卡異常"> 刷卡異常</label></div>
+    <label class="lbl">補充說明（選填）</label><input id="fxNote" class="pick" type="text" maxlength="200" placeholder="例如：手機沒電、定位失敗">
+    <div id="fxErr" class="result err hidden"></div>
+    <div class="actions"><button class="btn" id="fxNo">關閉</button><button class="btn dark" id="fxGo">送出申請</button></div>
+    <h3 style="margin:18px 0 4px;font-size:15px">我的申請</h3><div id="fxList"><p class="muted" style="font-size:13px">載入中…</p></div>`);
+  $('#fxNo').onclick=closeModal;
+  $('#fxGo').onclick=fxSubmit;
+  $('#fxList').onclick=fxCancel;
+  try{ $('#fxList').innerHTML=fxListHTML(await fixCall('fixList')); }catch(e){ $('#fxList').innerHTML='<p class="muted">'+esc(e.message||e)+'</p>'; }
+}
+function md2(d,n){ const x=new Date(d+'T12:00:00Z'); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); }
+function fxErr(m){ const e=$('#fxErr'); e.textContent=m; e.classList.toggle('hidden',!m); }
+async function fxSubmit(){
+  const v=n=>{ const c=document.querySelector('input[name='+n+']:checked'); return c?c.value:''; };
+  const f={ date:$('#fxDate').value, type:v('fxType'), time:$('#fxTime').value, reason:v('fxWhy'), note:$('#fxNote').value.trim() };
+  if(!f.date) return fxErr('請選日期');
+  if(!f.time) return fxErr('請填實際打卡的時間');
+  if(!f.reason) return fxErr('請選原因');
+  fxErr('');
+  const b=$('#fxGo'); b.disabled=true; b.textContent='送出中…';
+  try{
+    $('#fxList').innerHTML=fxListHTML(await fixCall('fixSubmit', f));
+    $('#fxTime').value=''; $('#fxNote').value=''; document.querySelectorAll('input[name=fxWhy]').forEach(x=>x.checked=false);
+    toast('已送出，等人資審核');
+  }catch(e){ fxErr(String(e.message||e).replace(/^UNBOUND:/,'')); }
+  finally{ b.disabled=false; b.textContent='送出申請'; }
+}
+async function fxCancel(e){
+  const no=e.target.dataset && e.target.dataset.fxc; if(!no) return;
+  e.target.disabled=true;
+  try{ $('#fxList').innerHTML=fxListHTML(await fixCall('fixCancel', no)); toast('已撤回'); }
+  catch(err){ e.target.disabled=false; toast(String(err.message||err)); }
+}
+$('#fixBtn').onclick=openFix;
 </script>
 </body>
 </html>
