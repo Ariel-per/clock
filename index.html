@@ -161,6 +161,9 @@ table{border-collapse:collapse;width:100%}
 .seg{display:flex;gap:8px;margin-bottom:12px}.seg label{flex:1;border:1px solid var(--line);border-radius:9px;padding:10px;text-align:center;cursor:pointer;font-size:15px}
 .seg label:has(input:checked){border-color:var(--navy);background:var(--soft);font-weight:600}.seg input{margin:0 6px 0 0}
 #fixBtn{margin-top:10px}
+.sheetbox input.pick{box-sizing:border-box;max-width:100%;min-width:0;display:block}
+.sheetbox input[type=date].pick,.sheetbox input[type=time].pick{-webkit-appearance:none;appearance:none;height:48px;text-align:left;line-height:24px}
+.sheetbox input::-webkit-date-and-time-value{text-align:left}
 .tag.fxno{background:#fdecec;color:#b42318}
 </style>
 </head>
@@ -401,7 +404,7 @@ async function openFix(){
     <label class="lbl">日期</label><input id="fxDate" class="pick" type="date" max="${t}" min="${md2(t,-31)}" value="${t}">
     <label class="lbl">補哪一張卡</label>
     <div class="seg"><label><input type="radio" name="fxType" value="上班" checked> 上班</label><label><input type="radio" name="fxType" value="下班"> 下班</label></div>
-    <label class="lbl">實際時間</label><input id="fxTime" class="pick" type="time">
+    <label class="lbl">補打卡時間</label><input id="fxTime" class="pick" type="time">
     <label class="lbl">原因</label>
     <div class="seg"><label><input type="radio" name="fxWhy" value="忘打卡"> 忘打卡</label><label><input type="radio" name="fxWhy" value="刷卡異常"> 刷卡異常</label></div>
     <label class="lbl">補充說明（選填）</label><input id="fxNote" class="pick" type="text" maxlength="200" placeholder="例如：手機沒電、定位失敗">
@@ -419,7 +422,7 @@ async function fxSubmit(){
   const v=n=>{ const c=document.querySelector('input[name='+n+']:checked'); return c?c.value:''; };
   const f={ date:$('#fxDate').value, type:v('fxType'), time:$('#fxTime').value, reason:v('fxWhy'), note:$('#fxNote').value.trim() };
   if(!f.date) return fxErr('請選日期');
-  if(!f.time) return fxErr('請填實際打卡的時間');
+  if(!f.time) return fxErr('請填補打卡時間');
   if(!f.reason) return fxErr('請選原因');
   fxErr('');
   const b=$('#fxGo'); b.disabled=true; b.textContent='送出中…';
