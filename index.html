@@ -160,7 +160,7 @@ table{border-collapse:collapse;width:100%}
 .fxrow{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);border-radius:9px;padding:9px 11px}
 .seg{display:flex;gap:8px;margin-bottom:12px}.seg label{flex:1;border:1px solid var(--line);border-radius:9px;padding:10px;text-align:center;cursor:pointer;font-size:15px}
 .seg label:has(input:checked){border-color:var(--navy);background:var(--soft);font-weight:600}.seg input{margin:0 6px 0 0}
-#fixBtn{margin-top:10px}
+.twob{display:flex;gap:8px;margin-top:10px}.twob .btn{flex:1;padding:12px 6px;font-size:15px;border-radius:11px}
 .fxfld{position:relative;display:flex;align-items:center;border:1px solid var(--line);border-radius:9px;margin-bottom:12px;background:var(--card);height:50px;overflow:hidden}
 .fxfld input{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0;margin:0;padding:0;-webkit-appearance:none;appearance:none;font-size:17px}
 .fxfld span{padding:0 12px;font-size:17px;pointer-events:none}.fxfld span.ph{color:#aab}
@@ -210,7 +210,7 @@ table{border-collapse:collapse;width:100%}
       <div class="tbox"><span>今日下班</span><b id="tOut">--:--</b></div>
     </div>
     <button id="clockBtn" class="btn primary big">上班打卡</button>
-    <button id="fixBtn" class="btn big">補刷卡申請單（忘打卡、刷卡異常）</button>
+    <div class="twob"><button id="fixBtn" class="btn">補刷卡申請單</button><button id="appsBtn" class="btn">簽核結果查詢</button></div>
     <ul class="hint">
       <li>打卡時間以伺服器為準</li>
       <li id="gpsHint" class="hidden"></li>
@@ -405,7 +405,7 @@ function fxListHTML(list){
 async function openFix(){
   const t=fxToday();
   openModal(`<h3>補刷卡申請單</h3>
-    <p class="note" style="margin:0 0 12px">忘了打卡或打卡機異常時申請。人資核准後才會補進打卡記錄，結果會用 LINE 通知你。</p>
+    <p class="note" style="margin:0 0 12px">忘了打卡或打卡機異常時申請。人資核准後才會補進打卡記錄，結果請到「簽核結果查詢」查看。</p>
     <label class="lbl">日期<span class="req">*</span></label><label class="fxfld"><span id="fxDateTx"></span><input id="fxDate" type="date" max="${t}" min="${md2(t,-31)}" value="${t}"></label>
     <div id="fxDay" class="fxday"><span class="muted">載入班表中…</span></div>
     <label class="lbl">補哪一張卡<span class="req">*</span></label>
@@ -480,6 +480,40 @@ async function fxCancel(e){
   catch(err){ e.target.disabled=false; toast(String(err.message||err)); }
 }
 $('#fixBtn').onclick=openFix;
+
+const appsCall=()=>api('myApps');
+/* ===== 簽核結果查詢（所有申請單：補刷卡、加班…） ===== */
+const AP_TAG={'待審核':'遲到','核准':'正常','駁回':'fxno','已撤回':''};
+let AP=[], apKind='', apSt='';
+function apDraw(){
+  const rows=AP.filter(r=>(!apKind||r.kind===apKind)&&(!apSt||r.status===apSt));
+  $('#apList').innerHTML = rows.length ? '<div class="fxlist">'+rows.map(r=>`<div class="fxrow" style="display:block">
+    <div style="display:flex;justify-content:space-between;gap:8px"><span class="muted" style="font-size:12px">${esc(r.kind)}・${esc(String(r.at).slice(0,16))} 申請</span><span class="tag ${AP_TAG[r.status]||''}">${esc(r.status||'—')}</span></div>
+    <b>${esc(r.title)}</b>${r.detail?`<div class="muted" style="font-size:13px">${esc(r.detail)}</div>`:''}
+    ${r.status&&r.status!=='待審核'&&r.status!=='已撤回'&&(r.by||r.byAt)?`<div style="font-size:13px;margin-top:4px">簽核：${esc(r.by)} ${esc(String(r.byAt).slice(0,16))}${r.comment?`<br>意見：${esc(r.comment)}`:''}</div>`:''}
+    ${r.status==='待審核'?'<div class="muted" style="font-size:13px;margin-top:4px">等待人資簽核中</div>':''}</div>`).join('')+'</div>'
+    : '<p class="muted" style="font-size:13px">沒有符合的申請</p>';
+}
+async function openApps(){
+  openModal(`<h3>簽核結果查詢</h3>
+    <p class="note" style="margin:0 0 10px">最近 3 個月送出的申請單和簽核結果。</p>
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <select id="apK" class="pick" style="margin:0;flex:1;font-size:15px"><option value="">全部單別</option></select>
+      <select id="apS" class="pick" style="margin:0;flex:1;font-size:15px"><option value="">全部狀態</option>${['待審核','核准','駁回','已撤回'].map(x=>`<option>${x}</option>`).join('')}</select></div>
+    <div id="apList"><p class="muted" style="font-size:13px">載入中…</p></div>
+    <div class="actions"><button class="btn dark" id="apX">關閉</button></div>`);
+  $('#apX').onclick=closeModal;
+  $('#apK').onchange=e=>{ apKind=e.target.value; apDraw(); };
+  $('#apS').onchange=e=>{ apSt=e.target.value; apDraw(); };
+  apKind=''; apSt='';
+  try{
+    AP=await appsCall();
+    const kinds=[...new Set(['補刷卡申請單','加班申請單'].concat(AP.map(r=>r.kind)))];
+    $('#apK').innerHTML='<option value="">全部單別</option>'+kinds.map(k=>`<option>${esc(k)}</option>`).join('');
+    apDraw();
+  }catch(e){ $('#apList').innerHTML='<p class="muted">'+esc(String(e.message||e).replace(/^UNBOUND:/,''))+'</p>'; }
+}
+$('#appsBtn').onclick=openApps;
 </script>
 </body>
 </html>
