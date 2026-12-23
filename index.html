@@ -161,9 +161,14 @@ table{border-collapse:collapse;width:100%}
 .seg{display:flex;gap:8px;margin-bottom:12px}.seg label{flex:1;border:1px solid var(--line);border-radius:9px;padding:10px;text-align:center;cursor:pointer;font-size:15px}
 .seg label:has(input:checked){border-color:var(--navy);background:var(--soft);font-weight:600}.seg input{margin:0 6px 0 0}
 #fixBtn{margin-top:10px}
-.sheetbox input.pick{box-sizing:border-box;max-width:100%;min-width:0;display:block}
-.sheetbox input[type=date].pick,.sheetbox input[type=time].pick{-webkit-appearance:none;appearance:none;height:48px;text-align:left;line-height:24px}
-.sheetbox input::-webkit-date-and-time-value{text-align:left}
+.fxfld{position:relative;display:flex;align-items:center;border:1px solid var(--line);border-radius:9px;margin-bottom:12px;background:var(--card);height:50px;overflow:hidden}
+.fxfld input{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0;margin:0;padding:0;-webkit-appearance:none;appearance:none;font-size:17px}
+.fxfld span{padding:0 12px;font-size:17px;pointer-events:none}.fxfld span.ph{color:#aab}
+.fxday{border-radius:10px;background:#eef3ff;border:1px solid #cfdcfb;padding:10px 12px;margin:-4px 0 14px;font-size:14px}
+.fxday.off{background:var(--warn-bg);border-color:#f3d6b3}
+.fxday b{font-size:16px}.fxday .chip{display:inline-block;padding:0 8px;border-radius:6px;font-size:13px;margin-right:6px;background:#eceef1}
+.fxday .pun{margin-top:4px;font-size:13px;color:var(--muted)}.fxday .miss{color:var(--bad);font-weight:600}
+.req{color:var(--bad);margin-left:2px}
 .tag.fxno{background:#fdecec;color:#b42318}
 </style>
 </head>
@@ -386,7 +391,7 @@ $('#clockBtn').onclick = async () => {
 
 start();
 
-const fixCall=(a,x)=>api(a, a==='fixSubmit'?{f:x}:a==='fixCancel'?{no:x}:{});
+const fixCall=(a,x)=>api(a, a==='fixSubmit'?{f:x}:a==='fixCancel'?{no:x}:a==='fixDay'?{date:x}:{});
 /* ===== 補卡申請（人資核准後才會寫進打卡記錄） ===== */
 const fxToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()+offset));
 const FX_TAG={'待審核':'遲到','核准':'正常','駁回':'fxno','已撤回':''};
@@ -401,20 +406,55 @@ async function openFix(){
   const t=fxToday();
   openModal(`<h3>補卡申請</h3>
     <p class="note" style="margin:0 0 12px">忘了打卡或打卡機異常時申請。人資核准後才會補進打卡記錄，結果會用 LINE 通知你。</p>
-    <label class="lbl">日期</label><input id="fxDate" class="pick" type="date" max="${t}" min="${md2(t,-31)}" value="${t}">
-    <label class="lbl">補哪一張卡</label>
+    <label class="lbl">日期<span class="req">*</span></label><label class="fxfld"><span id="fxDateTx"></span><input id="fxDate" type="date" max="${t}" min="${md2(t,-31)}" value="${t}"></label>
+    <div id="fxDay" class="fxday"><span class="muted">載入班表中…</span></div>
+    <label class="lbl">補哪一張卡<span class="req">*</span></label>
     <div class="seg"><label><input type="radio" name="fxType" value="上班" checked> 上班</label><label><input type="radio" name="fxType" value="下班"> 下班</label></div>
-    <label class="lbl">補打卡時間</label><input id="fxTime" class="pick" type="time">
-    <label class="lbl">原因</label>
+    <label class="lbl">補打卡時間<span class="req">*</span></label><label class="fxfld"><span id="fxTimeTx" class="ph">請選時間</span><input id="fxTime" type="time"></label>
+    <label class="lbl">原因<span class="req">*</span></label>
     <div class="seg"><label><input type="radio" name="fxWhy" value="忘打卡"> 忘打卡</label><label><input type="radio" name="fxWhy" value="刷卡異常"> 刷卡異常</label></div>
     <label class="lbl">補充說明（選填）</label><input id="fxNote" class="pick" type="text" maxlength="200" placeholder="例如：手機沒電、定位失敗">
     <div id="fxErr" class="result err hidden"></div>
     <div class="actions"><button class="btn" id="fxNo">關閉</button><button class="btn dark" id="fxGo">送出申請</button></div>
     <h3 style="margin:18px 0 4px;font-size:15px">我的申請</h3><div id="fxList"><p class="muted" style="font-size:13px">載入中…</p></div>`);
   $('#fxNo').onclick=closeModal;
+  $('#fxDate').onchange=fxLoadDay;
+  $('#fxTime').oninput=$('#fxTime').onchange=()=>{ FXD.edited=true; fxShowTime(); };
+  document.querySelectorAll('input[name=fxType]').forEach(x=>x.onchange=fxAutoTime);
+  fxLoadDay();
   $('#fxGo').onclick=fxSubmit;
   $('#fxList').onclick=fxCancel;
   try{ $('#fxList').innerHTML=fxListHTML(await fixCall('fixList')); }catch(e){ $('#fxList').innerHTML='<p class="muted">'+esc(e.message||e)+'</p>'; }
+}
+let FXD={};
+function fxShowTime(){ const v=$('#fxTime').value, s=$('#fxTimeTx'); s.textContent=v||'請選時間'; s.classList.toggle('ph',!v); }
+function fxAutoTime(){
+  if(FXD.edited || !FXD.day || !FXD.day.shift) return;
+  const type=(document.querySelector('input[name=fxType]:checked')||{}).value, sh=FXD.day.shift;
+  $('#fxTime').value=(type==='下班'?sh.end:sh.start)||''; fxShowTime();
+}
+async function fxLoadDay(){
+  const d=$('#fxDate').value;
+  $('#fxDateTx').textContent=d?d.replace(/-/g,'/')+'（'+'日一二三四五六'[new Date(d+'T12:00:00Z').getUTCDay()]+'）':'請選日期';
+  const box=$('#fxDay'); if(!d){ box.classList.add('hidden'); return; }
+  box.classList.remove('hidden','off'); box.innerHTML='<span class="muted">載入班表中…</span>';
+  const ask=FXD.ask=d;
+  let r; try{ r=await fixCall('fixDay', d); }catch(e){ if(ask===FXD.ask) box.innerHTML='<span class="muted">'+esc(String(e.message||e).replace(/^UNBOUND:/,''))+'</span>'; return; }
+  if(ask!==FXD.ask) return;
+  FXD.day=r;
+  const sh=r.shift, work=!!(sh&&sh.start);
+  const miss='<span class="miss">沒有打卡</span>';
+  const pun=`<div class="pun">這天的打卡：上班 ${r.inTime?esc(r.inTime):miss}　下班 ${r.outTime?esc(r.outTime):miss}</div>`;
+  if(work){
+    box.innerHTML=`這天你的班：<span class="chip" style="background:${esc(sh.color||'#eceef1')}">${esc(sh.code)}</span><b>${esc(sh.name)} ${esc(sh.start)}–${esc(sh.end)}</b>${pun}`;
+  }else{
+    box.classList.add('off');
+    box.innerHTML=`這天你沒有排班${sh&&sh.name?'（'+esc(sh.name)+'）':''}。確定要補這天的卡嗎？${(r.inTime||r.outTime)?pun:''}`;
+  }
+  // 只缺一張卡時，自動選那一張
+  if(r.inTime && !r.outTime) document.querySelector('input[name=fxType][value=下班]').checked=true;
+  if(!r.inTime && r.outTime) document.querySelector('input[name=fxType][value=上班]').checked=true;
+  fxAutoTime();
 }
 function md2(d,n){ const x=new Date(d+'T12:00:00Z'); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); }
 function fxErr(m){ const e=$('#fxErr'); e.textContent=m; e.classList.toggle('hidden',!m); }
@@ -428,7 +468,7 @@ async function fxSubmit(){
   const b=$('#fxGo'); b.disabled=true; b.textContent='送出中…';
   try{
     $('#fxList').innerHTML=fxListHTML(await fixCall('fixSubmit', f));
-    $('#fxTime').value=''; $('#fxNote').value=''; document.querySelectorAll('input[name=fxWhy]').forEach(x=>x.checked=false);
+    $('#fxTime').value=''; FXD.edited=false; fxShowTime(); $('#fxNote').value=''; document.querySelectorAll('input[name=fxWhy]').forEach(x=>x.checked=false);
     toast('已送出，等人資審核');
   }catch(e){ fxErr(String(e.message||e).replace(/^UNBOUND:/,'')); }
   finally{ b.disabled=false; b.textContent='送出申請'; }
