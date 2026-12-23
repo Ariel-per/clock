@@ -181,11 +181,13 @@ h2{font-size:16px;margin:0 0 14px;font-weight:600}
 <div id="toast"></div>
 
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
+<script src="config.js"></script>  <!-- LIFF ID 和 API 網址都寫在同一個資料夾的 config.js -->
 <script>
-/* ===================== 設定：只要改這兩行 ===================== */
+/* 設定不用改這個檔案：LIFF ID 和 API 網址寫在同一個 GitHub 資料夾的 config.js */
+const APP = window.APP_CONFIG || {};
 const CONFIG = {
-  LIFF_ID: '2012602172-V4rTHlyf',              // LINE Developers → LIFF 分頁（加班申請那一個）
-  API: 'https://script.google.com/macros/s/AKfycby5HBTqICTnC67FkYqGi2gGRIQ7H_UAFavtOkGRt_PBCAUH4xMpZq-1cu0c_mwtHk6H/exec'       // 跟 LINE 打卡頁一樣，結尾是 /exec
+  LIFF_ID: APP.LIFF_OT || '請貼上 LIFF ID',
+  API: APP.API || '請貼上 Apps Script 部署網址'
 };
 /* ============================================================== */
 /* ===== 共用 ===== */

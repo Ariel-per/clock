@@ -208,11 +208,13 @@ table{border-collapse:collapse;width:100%}
 <div id="toast"></div>
 
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
+<script src="config.js"></script>  <!-- LIFF ID 和 API 網址都寫在同一個資料夾的 config.js -->
 <script>
-/* ===================== 設定：只要改這兩行 ===================== */
+/* 設定不用改這個檔案：LIFF ID 和 API 網址寫在同一個 GitHub 資料夾的 config.js */
+const APP = window.APP_CONFIG || {};
 const CONFIG = {
-  LIFF_ID: '2012602172-nLyUZ89B',              // LINE Developers → LIFF 分頁，例如 2001234567-AbCdEfGh
-  API: 'https://script.google.com/macros/s/AKfycby5HBTqICTnC67FkYqGi2gGRIQ7H_UAFavtOkGRt_PBCAUH4xMpZq-1cu0c_mwtHk6H/exec'       // 後台「設定」→「API 網址」，結尾是 /exec
+  LIFF_ID: APP.LIFF_CLOCK || '請貼上 LIFF ID',
+  API: APP.API || '請貼上 Apps Script 部署網址'
 };
 /* ============================================================== */
 
@@ -280,7 +282,7 @@ function showCached(){
 }
 
 async function start(){
-  if(CONFIG.LIFF_ID.startsWith('請') || CONFIG.API.startsWith('請')) return fatal('還沒設定 LIFF_ID 或 API 網址（在這個檔案最下面的 CONFIG）。');
+  if(CONFIG.LIFF_ID.startsWith('請') || CONFIG.API.startsWith('請')) return fatal('還沒設定 LIFF ID 或 API 網址：請確認 GitHub 上有 config.js，而且裡面已經填好。');
   const cached = !ready && showCached();
   try{
     await liff.init({ liffId: CONFIG.LIFF_ID });
