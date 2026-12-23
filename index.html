@@ -398,7 +398,7 @@ const FX_TAG={'待審核':'遲到','核准':'正常','駁回':'fxno','已撤回'
 function fxListHTML(list){
   if(!list || !list.length) return '<p class="muted" style="font-size:13px;margin:6px 0 0">還沒有申請記錄</p>';
   return '<div class="fxlist">'+list.map(r=>`<div class="fxrow">
-    <div><b>${esc(md(r.date))} ${esc(r.type)} ${esc(r.time)}</b> <span class="tag ${FX_TAG[r.status]||''}">${esc(r.status)}</span>
+    <div><b>${esc(r.date.slice(5).replace('-','/'))} ${esc(r.type)} ${esc(r.time)}</b> <span class="tag ${FX_TAG[r.status]||''}">${esc(r.status)}</span>
     <div class="muted" style="font-size:12px">${esc(r.reason)}${r.note?'：'+esc(r.note):''}${r.comment?'<br>人資：'+esc(r.comment):''}</div></div>
     ${r.status==='待審核'?`<button class="btn sm" data-fxc="${esc(r.no)}">撤回</button>`:''}</div>`).join('')+'</div>';
 }
@@ -446,7 +446,7 @@ async function fxLoadDay(){
   const miss='<span class="miss">沒有打卡</span>';
   const pun=`<div class="pun">這天的打卡：上班 ${r.inTime?esc(r.inTime):miss}　下班 ${r.outTime?esc(r.outTime):miss}</div>`;
   if(work){
-    box.innerHTML=`這天你的班：<span class="chip" style="background:${esc(sh.color||'#eceef1')}">${esc(sh.code)}</span><b>${esc(sh.name)} ${esc(sh.start)}–${esc(sh.end)}</b>${pun}`;
+    box.innerHTML=`這天你的班：<span class="chip" style="background:${esc(sh.color||'#eceef1')}">${esc(sh.code)}</span><b>${esc(sh.name)}${String(sh.name).replace(/\D/g,'').indexOf((sh.start+sh.end).replace(/\D/g,''))>=0?'':' '+esc(sh.start)+'–'+esc(sh.end)}</b>${pun}`;
   }else{
     box.classList.add('off');
     box.innerHTML=`這天你沒有排班${sh&&sh.name?'（'+esc(sh.name)+'）':''}。確定要補這天的卡嗎？${(r.inTime||r.outTime)?pun:''}`;
