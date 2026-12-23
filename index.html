@@ -210,7 +210,7 @@ table{border-collapse:collapse;width:100%}
       <div class="tbox"><span>今日下班</span><b id="tOut">--:--</b></div>
     </div>
     <button id="clockBtn" class="btn primary big">上班打卡</button>
-    <button id="fixBtn" class="btn big">補卡申請（忘打卡、刷卡異常）</button>
+    <button id="fixBtn" class="btn big">補刷卡申請單（忘打卡、刷卡異常）</button>
     <ul class="hint">
       <li>打卡時間以伺服器為準</li>
       <li id="gpsHint" class="hidden"></li>
@@ -392,7 +392,7 @@ $('#clockBtn').onclick = async () => {
 start();
 
 const fixCall=(a,x)=>api(a, a==='fixSubmit'?{f:x}:a==='fixCancel'?{no:x}:a==='fixDay'?{date:x}:{});
-/* ===== 補卡申請（人資核准後才會寫進打卡記錄） ===== */
+/* ===== 補刷卡申請單（人資核准後才會寫進打卡記錄） ===== */
 const fxToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()+offset));
 const FX_TAG={'待審核':'遲到','核准':'正常','駁回':'fxno','已撤回':''};
 function fxListHTML(list){
@@ -404,7 +404,7 @@ function fxListHTML(list){
 }
 async function openFix(){
   const t=fxToday();
-  openModal(`<h3>補卡申請</h3>
+  openModal(`<h3>補刷卡申請單</h3>
     <p class="note" style="margin:0 0 12px">忘了打卡或打卡機異常時申請。人資核准後才會補進打卡記錄，結果會用 LINE 通知你。</p>
     <label class="lbl">日期<span class="req">*</span></label><label class="fxfld"><span id="fxDateTx"></span><input id="fxDate" type="date" max="${t}" min="${md2(t,-31)}" value="${t}"></label>
     <div id="fxDay" class="fxday"><span class="muted">載入班表中…</span></div>
