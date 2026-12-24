@@ -184,17 +184,47 @@ h2{font-size:16px;margin:0 0 14px;font-weight:600}
 <script src="config.js"></script>  <!-- LIFF ID 和 API 網址都寫在同一個資料夾的 config.js -->
 <script>
 /* 設定不用改這個檔案：LIFF ID 和 API 網址寫在同一個 GitHub 資料夾的 config.js */
-const APP = window.APP_CONFIG || {};
-const CONFIG = {
-  LIFF_ID: APP.LIFF_OT || '請貼上 LIFF ID',
-  API: APP.API || '請貼上 Apps Script 部署網址'
-};
+const CONFIG = { LIFF_ID: '請貼上 LIFF ID', API: '請貼上 Apps Script 部署網址' };
+function readConfig(){
+  const APP = window.APP_CONFIG || {};
+  CONFIG.LIFF_ID = APP.LIFF_OT || '請貼上 LIFF ID';
+  CONFIG.API = APP.API || '請貼上 Apps Script 部署網址';
+}
+readConfig();
+const cfgOk = () => !CONFIG.LIFF_ID.startsWith('請') && !CONFIG.API.startsWith('請');
+const IN_LINE = /\bLine\//i.test(navigator.userAgent) || /liff\.line\.me|[?&]liff\./.test(location.href);
+function loadScript(src, ms){
+  return new Promise(res => {
+    const el = document.createElement('script'); let done = false;
+    const end = () => { if(!done){ done = true; res(); } };
+    el.src = src; el.onload = end; el.onerror = end; setTimeout(end, ms || 8000);
+    document.head.appendChild(el);
+  });
+}
+/* 讀不到 config.js（手機留著舊檔、或當時沒載入成功）：加時間參數避開快取重抓 2 次，
+   再不行用這支手機上次成功的設定。從 LINE 打開卻還是沒有設定 → 顯示錯誤，絕不進預覽模式（以免員工以為送出了） */
+let CFG_DONE = false;
+async function ensureConfig(){
+  if(CFG_DONE) return true;
+  for(let i = 0; i < 2 && !cfgOk(); i++){ await loadScript('config.js?t=' + Date.now()); readConfig(); }
+  const KEY = 'cfg_LIFF_OT';
+  if(cfgOk()){ try{ localStorage.setItem(KEY, JSON.stringify(CONFIG)); }catch(e){} }
+  else try{ const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if(o && o.LIFF_ID && o.API){ CONFIG.LIFF_ID = o.LIFF_ID; CONFIG.API = o.API; } }catch(e){}
+  PREVIEW = !cfgOk() && !IN_LINE;
+  if(!cfgOk() && IN_LINE){
+    $('#loadingCard').innerHTML = '<div class="result err">讀不到系統設定（已經自動重試）。請檢查網路後關掉頁面再開一次；如果一直這樣，請通知人資。<br>這張單還沒有送出。</div>';
+    return false;
+  }
+  if(cfgOk() && typeof liff === 'undefined') await loadScript('https://static.line-scdn.net/liff/edge/2/sdk.js?t=' + Date.now(), 12000);
+  CFG_DONE = true;
+  return true;
+}
 /* ============================================================== */
 /* ===== 共用 ===== */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const WD = ['日','一','二','三','四','五','六'];
-const PREVIEW = CONFIG.LIFF_ID.startsWith('請') || CONFIG.API.startsWith('請');
+let PREVIEW = !cfgOk() && !IN_LINE;   // 確定的值由 ensureConfig() 決定
 let liffOk = null;
 function liffReady(){
   if(!liffOk) liffOk = (async () => {
@@ -360,6 +390,7 @@ $('#addDay').onclick = () => { DAYS.push(newDay(DAYS[DAYS.length-1])); renderDay
 
 /* ===== 啟動 ===== */
 async function boot(){
+  if(!(await ensureConfig())) return;
   $('#previewBar').classList.toggle('hidden', !PREVIEW);
   try{
     INIT = await run('apiOtInit', TOK);

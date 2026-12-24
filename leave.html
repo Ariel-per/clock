@@ -12,6 +12,8 @@
 <base target="_top">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://script.google.com">
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <title>請假申請</title>
 <style>
 :root{
@@ -203,17 +205,47 @@ h2{font-size:16px;margin:0 0 14px;font-weight:600}
 <script src="config.js"></script>  <!-- LIFF ID 和 API 網址都寫在同一個資料夾的 config.js -->
 <script>
 /* 設定不用改這個檔案：LIFF ID 和 API 網址寫在同一個 GitHub 資料夾的 config.js */
-const APP = window.APP_CONFIG || {};
-const CONFIG = {
-  LIFF_ID: APP.LIFF_LV || '請貼上 LIFF ID',
-  API: APP.API || '請貼上 Apps Script 部署網址'
-};
+const CONFIG = { LIFF_ID: '請貼上 LIFF ID', API: '請貼上 Apps Script 部署網址' };
+function readConfig(){
+  const APP = window.APP_CONFIG || {};
+  CONFIG.LIFF_ID = APP.LIFF_LV || '請貼上 LIFF ID';
+  CONFIG.API = APP.API || '請貼上 Apps Script 部署網址';
+}
+readConfig();
+const cfgOk = () => !CONFIG.LIFF_ID.startsWith('請') && !CONFIG.API.startsWith('請');
+const IN_LINE = /\bLine\//i.test(navigator.userAgent) || /liff\.line\.me|[?&]liff\./.test(location.href);
+function loadScript(src, ms){
+  return new Promise(res => {
+    const el = document.createElement('script'); let done = false;
+    const end = () => { if(!done){ done = true; res(); } };
+    el.src = src; el.onload = end; el.onerror = end; setTimeout(end, ms || 8000);
+    document.head.appendChild(el);
+  });
+}
+/* 讀不到 config.js（手機留著舊檔、或當時沒載入成功）：加時間參數避開快取重抓 2 次，
+   再不行用這支手機上次成功的設定。從 LINE 打開卻還是沒有設定 → 顯示錯誤，絕不進預覽模式（以免員工以為送出了） */
+let CFG_DONE = false;
+async function ensureConfig(){
+  if(CFG_DONE) return true;
+  for(let i = 0; i < 2 && !cfgOk(); i++){ await loadScript('config.js?t=' + Date.now()); readConfig(); }
+  const KEY = 'cfg_LIFF_LV';
+  if(cfgOk()){ try{ localStorage.setItem(KEY, JSON.stringify(CONFIG)); }catch(e){} }
+  else try{ const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if(o && o.LIFF_ID && o.API){ CONFIG.LIFF_ID = o.LIFF_ID; CONFIG.API = o.API; } }catch(e){}
+  PREVIEW = !cfgOk() && !IN_LINE;
+  if(!cfgOk() && IN_LINE){
+    $('#loadingCard').innerHTML = '<div class="result err">讀不到系統設定（已經自動重試）。請檢查網路後關掉頁面再開一次；如果一直這樣，請通知人資。<br>這張單還沒有送出。</div>';
+    return false;
+  }
+  if(cfgOk() && typeof liff === 'undefined') await loadScript('https://static.line-scdn.net/liff/edge/2/sdk.js?t=' + Date.now(), 12000);
+  CFG_DONE = true;
+  return true;
+}
 /* ============================================================== */
 /* ===== 共用 ===== */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const WD = ['日','一','二','三','四','五','六'];
-const PREVIEW = CONFIG.LIFF_ID.startsWith('請') || CONFIG.API.startsWith('請');
+let PREVIEW = !cfgOk() && !IN_LINE;   // 確定的值由 ensureConfig() 決定
 let liffOk = null;
 function liffReady(){
   if(!liffOk) liffOk = (async () => {
@@ -345,17 +377,42 @@ function pickKind(){
 }
 
 /* ===== 啟動 ===== */
+/* 上次的畫面：打開時先顯示這支手機上次的假別、班表和剩餘時數，員工可以先填；同時去拿最新資料，拿到之前不能送出。
+   請假紀錄和事由不存在手機裡 */
+const LAST='lv_last', IS_LINE=typeof liffReady==='function';
+function keepLast(){ if(!PREVIEW) store(LAST,JSON.stringify({t:IS_LINE?'':TOK,at:Date.now(),init:Object.assign({},INIT,{mine:[]})})); }
+function readLast(){
+  if(PREVIEW||(!IS_LINE&&!TOK)) return null;
+  try{ const o=JSON.parse(store(LAST)||'null');
+    if(!o||!o.init||!o.init.me||o.t!==(IS_LINE?'':TOK)||Date.now()-o.at>14*864e5) return null;
+    const n=new Date(); o.init.today=`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`;
+    return o.init.left[o.init.today.slice(0,4)]?o.init:null;
+  }catch(e){ return null; }
+}
+function waiting(on){ const b=$('#submitBtn'); b.disabled=on; b.textContent=on?'資料更新中，請稍候…':'送出請假單'; $('#bal').style.opacity=on?.5:''; }
+/** 最新資料到了：換掉舊資料，已經填的內容和選好的檔案都留著 */
+function renew(day){
+  const v=$('#fKind').value; head();
+  $('#fKind').value=INIT.kinds.some(k=>k.n===v)?v:'';
+  if(day!==INIT.today) ['fFrom','fTo'].forEach(x=>{ if($('#'+x).value===day) $('#'+x).value=INIT.today; });
+  autoTime(); pickKind(); renderBal(); MINE=INIT.mine||[]; renderList();
+}
 async function boot(){
+  if(typeof ensureConfig==='function' && !(await ensureConfig())) return;
   $('#previewBar').classList.toggle('hidden', !PREVIEW);
+  const old=readLast();
+  if(old){ INIT=old; $('#company').textContent=old.company||'請假申請'; showForm(); $('#list').innerHTML='<div class="empty">更新中…</div>'; waiting(true); }
   try{
-    INIT = await run('apiLvInit', TOK); DAYH = INIT.dayH || 8;
+    INIT = await run('apiLvInit', TOK); waiting(false); DAYH = INIT.dayH || 8;
     $('#company').textContent = INIT.company || '請假申請';
     if(INIT.unbound){
+      store(LAST,'');
       if(TOK){ TOK=''; $('#bindInfo').textContent='你的 LINE 綁定已被解除，請重新確認身分。'; $('#bindInfo').classList.remove('hidden'); }
       only('bindCard'); return;
     }
+    keepLast(); if(old){ renew(old.today); return; }
     TOK='line'; showForm();
-  }catch(err){ $('#loadingCard').innerHTML = `<div class="result err">${esc(err)}</div>`; }
+  }catch(err){ only('loadingCard'); $('#loadingCard').innerHTML = `<div class="result err">${esc(err)}</div>`; }
 }
 function resetForm(){
   $('#fKind').value=''; $('#fReason').value=''; $('#reasonCount').textContent='0/300'; $('#fFile').value='';
@@ -366,13 +423,15 @@ function renderBal(){
   const y0=INIT.today.slice(0,4), y=($('#fFrom').value||INIT.today).slice(0,4), l=INIT.left[y]||INIT.left[y0];
   $('#bal').innerHTML=['特休','補休'].map(n=>`<div><span>${y===y0?'':y+' 年'}${n}剩</span><b>${fmtH(l[n])}</b> <small>小時</small></div>`).join('');
 }
-function showForm(){
+function head(){
   DAYH = INIT.dayH || 8;
   $('#whoName').textContent = INIT.me.name;
   $('#todayTxt').innerHTML = '今天 ' + esc(dlabel(INIT.today)) + '<br>' + esc(INIT.shiftName||'');
   const g=[...new Set(INIT.kinds.map(k=>k.g))];
   $('#fKind').innerHTML='<option value="">請選擇假別</option>'+g.map(x=>`<optgroup label="${esc(x)}">${INIT.kinds.filter(k=>k.g===x).map(k=>`<option value="${esc(k.n)}">${esc(k.n)}</option>`).join('')}</optgroup>`).join('');
-  resetForm(); MINE=INIT.mine||[]; renderList(); only('formCard','listCard');
+}
+function showForm(){
+  head(); resetForm(); MINE=INIT.mine||[]; renderList(); only('formCard','listCard');
 }
 $('#fKind').onchange=pickKind;
 $('#fFrom').onchange=()=>{ if($('#fTo').value<$('#fFrom').value) $('#fTo').value=$('#fFrom').value; autoTime(); renderBal(); refresh(); };
@@ -465,7 +524,7 @@ $('#submitBtn').onclick = async () => {
   try{
     const files=nf?await readFiles($('#fFile').files):[];
     const r=await run('apiLvSubmit',TOK,{kind:k.n,from,to,start:k.whole?'':s,end:k.whole?'':e,reason,files});
-    MINE=r.mine; INIT.left=r.left; renderList();
+    MINE=r.mine; INIT.left=r.left; keepLast(); renderList();
     const res=$('#formResult'); res.className='result ok';
     res.innerHTML=`<b>已送出，等待主管審核</b><span>${esc(k.n)} ${esc(when)}，共 ${esc(amt(k.n,total))}</span>${r.warn?`<span>${esc(r.warn)}</span>`:''}`;
     resetForm(); window.scrollTo({top:0,behavior:'smooth'});
@@ -498,7 +557,7 @@ $('#list').addEventListener('click', async e => {
   const b=e.target.closest('[data-cancel]'); if(!b) return;
   if(!(await askConfirm('撤回這張請假單？','<p class="note" style="margin:0">撤回後額度會還給你，要請假的話需重新申請。</p>','撤回'))) return;
   b.disabled=true;
-  try{ const r=await run('apiLvCancel',TOK,b.dataset.cancel); MINE=r.mine; INIT.left=r.left; renderBal(); pickKind(); renderList(); toast('已撤回'); }
+  try{ const r=await run('apiLvCancel',TOK,b.dataset.cancel); MINE=r.mine; INIT.left=r.left; keepLast(); renderBal(); pickKind(); renderList(); toast('已撤回'); }
   catch(err){ b.disabled=false; toast(String(err)); }
 });
 
