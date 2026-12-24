@@ -233,6 +233,26 @@ function readConfig(){   // config.js 是 defer 載入，等它跑完再讀
   CONFIG.LIFF_ID = APP.LIFF_CLOCK || '請貼上 LIFF ID';
   CONFIG.API = APP.API || '請貼上 Apps Script 部署網址';
 }
+const cfgOk = () => !CONFIG.LIFF_ID.startsWith('請') && !CONFIG.API.startsWith('請');
+/* 讀不到 config.js（手機留著舊檔、或當時沒載入成功）：加時間參數避開快取，重新抓最多 2 次 */
+function loadScript(src, ms){
+  return new Promise(res => {
+    const s = document.createElement('script'); let done = false;
+    const end = () => { if(!done){ done = true; res(); } };
+    s.src = src; s.onload = end; s.onerror = end; setTimeout(end, ms || 8000);
+    document.head.appendChild(s);
+  });
+}
+async function ensureConfig(){
+  readConfig();
+  for(let i = 0; i < 2 && !cfgOk(); i++){ await loadScript('config.js?t=' + Date.now()); readConfig(); }
+  if(cfgOk()){ try{ localStorage.setItem('clock_cfg', JSON.stringify(CONFIG)); }catch(e){} return; }
+  try{ const old = JSON.parse(localStorage.getItem('clock_cfg') || 'null');   // 真的抓不到：用這支手機上次成功的設定
+    if(old && old.LIFF_ID && old.API){ CONFIG.LIFF_ID = old.LIFF_ID; CONFIG.API = old.API; } }catch(e){}
+}
+async function ensureLiff(){
+  if(typeof liff === 'undefined') await loadScript('https://static.line-scdn.net/liff/edge/2/sdk.js?t=' + Date.now(), 12000);
+}
 /* ============================================================== */
 
 const $ = s => document.querySelector(s);
@@ -300,9 +320,10 @@ function showCached(){
 
 let EARLY=null;   // 一打開就先顯示上次的畫面，不等 LINE 元件
 async function start(){
-  readConfig();
+  await ensureConfig();
+  await ensureLiff();
   if(typeof liff==='undefined') return fatal('LINE 元件載入失敗，可能是網路不穩。請關掉頁面再開一次。');
-  if(CONFIG.LIFF_ID.startsWith('請') || CONFIG.API.startsWith('請')) return fatal('還沒設定 LIFF ID 或 API 網址：請確認 GitHub 上有 config.js，而且裡面已經填好。');
+  if(!cfgOk()) return fatal('讀不到打卡設定（已經自動重試）。請檢查網路後關掉頁面再開一次；如果一直這樣，請通知人資確認 GitHub 上的 config.js。');
   const cached = !ready && (EARLY!=null ? EARLY : showCached());
   EARLY=null;
   try{
