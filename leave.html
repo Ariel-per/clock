@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<!--
+  LINE 版請假單（放在 GitHub Pages，跟 LINE 打卡、加班申請同一個 repo）
+  1. 上傳到 GitHub repo，檔名改成 leave.html
+  2. LINE Developers → 打卡用的「LINE Login」頻道 → LIFF → Add：
+       LIFF app name：請假申請 ／ Size：Full ／ Endpoint URL：leave.html 的網址 ／ Scopes：勾 openid、profile
+  3. 把新的 LIFF ID 填進同資料夾 config.js 的 LIFF_LV（這個檔案不用改）
+  4. LINE 官方帳號圖文選單加一格，連結 https://liff.line.me/新的LIFF_ID
+-->
+<html lang="zh-Hant">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>請假申請</title>
+<style>
+:root{
+  --bg:#eef1f5; --card:#fff; --ink:#1c2430; --muted:#6b7585; --line:#dde2ea; --soft:#f5f7fa;
+  --primary:#1f4fd1; --navy:#1d2b44; --ok:#1f7a4d; --ok-bg:#e5f4ec; --bad:#b42318; --bad-bg:#fdecea;
+  --warn:#a6560f; --warn-bg:#fdf1e3; --radius:12px;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+.hidden{display:none!important}
+.muted{color:var(--muted)}
+h2{font-size:16px;margin:0 0 14px;font-weight:600}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+
+.top{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600}
+.logo{width:22px;height:22px;border-radius:6px;background:var(--navy);display:grid;place-items:center}
+.logo:after{content:"";width:8px;height:8px;border-radius:50%;border:2px solid #fff}
+.pagetag{font-size:13px;color:var(--muted)}
+
+.wrap{max-width:520px;margin:0 auto;padding:18px 14px 48px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:14px}
+.preview{background:var(--warn-bg);color:var(--warn);border:1px solid #f3d3ad;border-radius:9px;padding:9px 12px;font-size:13px;margin-bottom:14px}
+
+.btn{border:1px solid var(--line);background:var(--card);border-radius:9px;padding:8px 14px;cursor:pointer;font-weight:500}
+.btn:hover{background:var(--soft)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.dark{background:var(--navy);border-color:var(--navy);color:#fff}
+.btn.big{width:100%;padding:14px;font-size:17px;border-radius:11px}
+.btn.sm{padding:4px 10px;font-size:13px}
+.btn:disabled{opacity:.55;cursor:default}
+
+.who{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.whoname{font-size:18px;font-weight:600}
+.f{margin-bottom:14px}
+.f > label,.lbl{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+.f input,.f select,.f textarea,.pick{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 11px;background:var(--card);font-size:16px}
+.f textarea{min-height:84px;resize:vertical}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.two > *{min-width:0}
+/* iPhone Safari／LINE：日期時間欄位會撐出格子、沒填時高度變扁，這裡統一 */
+.f input[type=date],.f input[type=time]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;min-height:46px;line-height:1.3;text-align:left}
+.f input::-webkit-date-and-time-value{text-align:left}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+.seg button{border:1px solid var(--line);background:var(--card);border-radius:9px;padding:9px 4px;cursor:pointer;font-size:14px}
+.seg button.on{background:#e6edfc;border-color:#9fb6ef;color:var(--primary);font-weight:600}
+.sum{display:flex;justify-content:space-between;align-items:baseline;background:var(--soft);border-radius:9px;padding:12px 14px;margin-bottom:14px}
+.sum b{font-size:26px;font-variant-numeric:tabular-nums}
+.sum small{color:var(--muted)}
+.count{float:right;font-size:12px;color:var(--muted)}
+.pin{width:100%;font-size:24px;letter-spacing:10px;text-align:center;padding:10px;border:1px solid var(--line);border-radius:9px;margin-bottom:12px;background:var(--card)}
+.note{font-size:13px;color:var(--muted);margin:0 0 14px}
+.result{border-radius:9px;padding:12px 14px;margin-bottom:14px}
+.result b{display:block;font-size:16px}
+.result.ok{background:var(--ok-bg);color:var(--ok);border:1px solid #bfe2cf}
+.result.err{background:var(--bad-bg);color:var(--bad);border:1px solid #f5c6c0}
+
+.listhead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
+.listhead h2{margin:0}
+.totals{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.tbox{background:var(--soft);border-radius:9px;padding:10px 12px}
+.tbox span{display:block;font-size:13px;color:var(--muted)}
+.tbox b{font-size:22px;font-variant-numeric:tabular-nums}
+.item{border-top:1px solid var(--line);padding:12px 0}
+.item:first-of-type{border-top:0}
+.irow{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.idate{font-weight:600}
+.imeta{font-size:13px;color:var(--muted);margin-top:2px}
+.ireason{font-size:14px;margin-top:6px;word-break:break-word}
+.icomment{font-size:13px;margin-top:6px;padding:6px 10px;background:var(--soft);border-radius:7px}
+.tag{display:inline-block;padding:1px 9px;border-radius:20px;font-size:12px;background:var(--soft);color:var(--muted);white-space:nowrap}
+.tag.待審核{background:var(--warn-bg);color:var(--warn)}
+.tag.核准{background:var(--ok-bg);color:var(--ok)}
+.tag.駁回{background:var(--bad-bg);color:var(--bad)}
+.tag.已撤回{background:#eceef1;color:var(--muted)}
+.empty{color:var(--muted);text-align:center;padding:18px 0;font-size:14px}
+
+.modal{position:fixed;inset:0;background:rgba(20,28,40,.45);display:grid;place-items:center;z-index:20;padding:16px}
+.sheetbox{background:var(--card);border-radius:14px;padding:20px;width:100%;max-width:420px;max-height:90vh;overflow:auto}
+.sheetbox h3{margin:0 0 12px;font-size:16px}
+.sheetbox dl{display:grid;grid-template-columns:80px 1fr;gap:6px 10px;margin:0;font-size:14px}
+.sheetbox dt{color:var(--muted)}
+.sheetbox dd{margin:0;word-break:break-word}
+.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.req{color:var(--bad);margin-left:2px}
+.day{border:1px solid var(--line);border-radius:11px;padding:14px;margin-bottom:12px;background:#fbfcfd}
+.dayhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.dayhead b{font-size:15px}
+.dayhead .dh{font-size:13px;color:var(--muted)}
+.seg.ro button{cursor:default}
+.seg.ro button:not(.on){color:#a4acb8}
+.typehint{font-size:12px;color:var(--muted);margin-top:5px}
+.dayerr{font-size:13px;color:var(--bad);background:var(--bad-bg);border-radius:7px;padding:6px 10px;margin-top:-4px;margin-bottom:12px}
+.f select.empty{color:var(--muted)}
+.addday{width:100%;border:1px dashed #9fb6ef;background:#f3f6fd;color:var(--primary);border-radius:10px;padding:11px;cursor:pointer;font-weight:500;margin-bottom:14px}
+.addday:disabled{opacity:.5;cursor:default}
+.two.dt.one{grid-template-columns:1fr}
+.f select.ph{color:var(--muted)}
+.bal{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:16px}
+.bal div{background:var(--soft);border-radius:9px;padding:8px 6px;text-align:center}
+.bal span{display:block;font-size:12px;color:var(--muted)}
+.bal b{font-size:19px;font-variant-numeric:tabular-nums}
+.bal small{font-size:12px;color:var(--muted)}
+.lvhint{font-size:13px;background:var(--soft);border-radius:9px;padding:9px 12px;margin-top:8px}
+.lvhint b{color:var(--primary)}
+.brk{font-size:13px;border-top:1px solid var(--line);margin:0;padding:8px 14px;list-style:none;background:var(--soft);border-radius:0 0 9px 9px}
+.brk li{display:flex;justify-content:space-between;padding:2px 0}
+.brk .off{color:#97a0ae}
+.sum.j{border-radius:9px 9px 0 0;margin-bottom:0}
+.f input[type=file]{font-size:14px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--navy);color:#fff;padding:10px 16px;border-radius:9px;font-size:14px;opacity:0;pointer-events:none;transition:.2s;z-index:30}
+#toast.show{opacity:1;transform:translateX(-50%)}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo"></span><span id="company">　</span></div>
+  <span class="pagetag">請假申請</span>
+</header>
+
+<main class="wrap">
+  <div id="previewBar" class="preview hidden">預覽模式：還沒填 CONFIG，資料是示範用的。</div>
+
+  <section class="card" id="loadingCard"><span class="muted">載入中…</span></section>
+
+  <section class="card hidden" id="bindCard">
+    <h2>先確認你是誰</h2>
+    <p class="note">第一次使用：輸入自己的工號和打卡用的 PIN，把你的 LINE 綁定給自己。之後從 LINE 打開就直接是你（跟 LINE 打卡是同一個綁定）。</p>
+    <div id="bindInfo" class="result err hidden"></div>
+    <label class="lbl" for="bindEmp">工號</label>
+    <input id="bindEmp" class="pick" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="請輸入你的工號" style="margin-bottom:12px">
+    <label class="lbl" for="bindPin">PIN</label>
+    <input id="bindPin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off">
+    <div id="bindErr" class="result err hidden"></div>
+    <button id="bindBtn" class="btn dark big">確認身分</button>
+  </section>
+
+  <section class="card hidden" id="formCard">
+    <div class="who">
+      <div><div class="muted" style="font-size:13px">申請人</div><div id="whoName" class="whoname"></div></div>
+      <span id="todayTxt" class="muted" style="font-size:13px"></span>
+    </div>
+    <div id="formResult" class="result hidden"></div>
+
+    <div class="bal" id="bal"></div>
+    <div class="f">
+      <label for="fKind">假別<span class="req">*</span></label>
+      <select id="fKind"></select>
+      <div class="lvhint hidden" id="kindHint"></div>
+    </div>
+    <div class="two dt">
+      <div class="f"><label for="fFrom">開始日期<span class="req">*</span></label><input type="date" id="fFrom"></div>
+      <div class="f tm"><label for="fStart">開始時間<span class="req">*</span></label><input type="time" step="1800" id="fStart"></div>
+    </div>
+    <div class="two dt">
+      <div class="f"><label for="fTo">結束日期<span class="req">*</span></label><input type="date" id="fTo"></div>
+      <div class="f tm"><label for="fEnd">結束時間<span class="req">*</span></label><input type="time" step="1800" id="fEnd"></div>
+    </div>
+    <div class="f">
+      <div class="sum j"><div class="muted" style="font-size:13px">請假時數</div><div><b id="sumHours">0</b> 小時 <small id="sumDays"></small></div></div>
+      <ul class="brk" id="brk"></ul>
+    </div>
+    <div class="f">
+      <label for="fReason">事由<span class="req" id="reasonReq">*</span> <span class="count" id="reasonCount">0/300</span></label>
+      <textarea id="fReason" maxlength="300"></textarea>
+    </div>
+    <div class="f hidden" id="fileBox">
+      <label for="fFile">證明文件（可以先送出，之後再補）</label>
+      <input type="file" id="fFile" accept="image/*,.pdf" multiple>
+      <div class="typehint" id="fileHint"></div>
+    </div>
+    <div id="formErr" class="result err hidden"></div>
+    <button id="submitBtn" class="btn primary big">送出請假單</button>
+  </section>
+  <section class="card hidden" id="listCard">
+    <div class="listhead"><h2>我的請假</h2></div>
+    <div id="list"></div>
+    <input type="file" id="fMore" class="hidden" accept="image/*,.pdf" multiple aria-label="補上傳證明文件">
+  </section>
+</main>
+
+<div id="modal" class="modal hidden"><div class="sheetbox" id="modalBody"></div></div>
+<div id="toast"></div>
+
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
+<script src="config.js"></script>  <!-- LIFF ID 和 API 網址都寫在同一個資料夾的 config.js -->
+<script>
+/* 設定不用改這個檔案：LIFF ID 和 API 網址寫在同一個 GitHub 資料夾的 config.js */
+const APP = window.APP_CONFIG || {};
+const CONFIG = {
+  LIFF_ID: APP.LIFF_LV || '請貼上 LIFF ID',
+  API: APP.API || '請貼上 Apps Script 部署網址'
+};
+/* ============================================================== */
+/* ===== 共用 ===== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const WD = ['日','一','二','三','四','五','六'];
+const PREVIEW = CONFIG.LIFF_ID.startsWith('請') || CONFIG.API.startsWith('請');
+let liffOk = null;
+function liffReady(){
+  if(!liffOk) liffOk = (async () => {
+    if(typeof liff==='undefined') throw 'LINE 元件載入失敗，請重新打開';
+    try{ await liff.init({ liffId: CONFIG.LIFF_ID }); }catch(e){ throw 'LINE 初始化失敗：'+(e.message||e); }
+    if(!liff.isLoggedIn()){ liff.login({ redirectUri: location.href }); await new Promise(()=>{}); }
+    if(!liff.getIDToken()) throw '拿不到 LINE 身分。請管理員在 LIFF 設定把 Scopes 的 openid 打勾。';
+  })();
+  return liffOk;
+}
+/* 呼叫 Apps Script（用 text/plain 送出，避免跨網域預檢） */
+async function api(action, data){
+  await liffReady();
+  let r;
+  try{ r = await fetch(CONFIG.API, { method:'POST', body: JSON.stringify(Object.assign({ action, idToken: liff.getIDToken() }, data||{})) }); }
+  catch(e){ throw '連不上伺服器，請確認網路後再試'; }
+  let j; try{ j = await r.json(); }catch(e){ throw '伺服器沒有回應，請確認 API 網址與部署設定'; }
+  if(!j.ok){
+    const m=String(j.error||'發生錯誤');
+    if(m.startsWith('TOKEN:')){ toast('LINE 登入已過期，重新載入中…'); setTimeout(()=>location.reload(),900); throw m.slice(6); }
+    throw m;
+  }
+  return j.data;
+}
+/* 頁面其他地方沿用網頁版的函式名稱，這裡轉成 LINE 版的 API */
+async function run(fn, ...a){
+  if(PREVIEW) return MOCK.run(fn, ...a);
+  if(fn==='apiLvInit') return api('lvInit');
+  if(fn==='apiBind'){ await api('lvBind', { empId:a[0], pin:a[1] }); return { token:'line' }; }
+  if(fn==='apiLvSubmit') return api('lvSubmit', { f:a[1] });
+  if(fn==='apiLvCancel') return api('lvCancel', { id:a[1] });
+  if(fn==='apiLvProof') return api('lvProof', { id:a[1], files:a[2] });
+  throw '未知的動作';
+}
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2600); }
+function store(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v);}catch(e){return null;} }
+function canStore(){ try{ localStorage.setItem('_t','1'); const ok=localStorage.getItem('_t')==='1'; localStorage.removeItem('_t'); return ok; }catch(e){ return false; } }
+function dow(d){ return new Date(d+'T12:00:00Z').getUTCDay(); }
+function dlabel(d){ return d.slice(5).replace('-','/') + '（' + WD[dow(d)] + '）'; }
+function addDays(d,n){ const x=new Date(d+'T12:00:00Z'); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); }
+function mins(hm){ const p=String(hm).split(':'); return Number(p[0])*60+Number(p[1]||0); }
+function fmtH(h){ return String(Math.round(h*100)/100); }
+function deviceName(){
+  const u=navigator.userAgent;
+  const os=/iPhone|iPad/.test(u)?'iPhone':/Android/.test(u)?'Android':'電腦';
+  return os + (/\bLine\//i.test(u)?'（LINE）':'');
+}
+function openModal(html){ $('#modalBody').innerHTML=html; $('#modal').classList.remove('hidden'); }
+function closeModal(){ $('#modal').classList.add('hidden'); }
+$('#modal').addEventListener('click', e => { if(e.target.id==='modal') closeModal(); });
+/* LINE 內建瀏覽器會擋 confirm()，改用頁面內確認視窗 */
+function askConfirm(title, bodyHTML, okLabel){
+  return new Promise(res => {
+    openModal(`<h3>${esc(title)}</h3>${bodyHTML}
+      <div class="actions"><button class="btn" id="cfNo">取消</button><button class="btn dark" id="cfYes">${esc(okLabel||'確定')}</button></div>`);
+    $('#cfNo').onclick = () => { closeModal(); res(false); };
+    $('#cfYes').onclick = () => { closeModal(); res(true); };
+  });
+}
+function only(...ids){ ['loadingCard','bindCard','formCard','listCard'].forEach(x=>$('#'+x).classList.toggle('hidden', !ids.includes(x))); }
+
+
+/* ===== 狀態 ===== */
+let INIT=null, TOK='', MINE=[], touched={};   // touched：員工自己改過的時間，換日期時不再自動帶入
+let DAYH=8;                         // 這位員工一天的工時，依班別：09:00–18:00 是 7.5，08:00–17:30 是 8（都扣午休）
+const kind = () => INIT.kinds.find(k=>k.n===$('#fKind').value);
+const dh = h => h && h%DAYH===0 ? (h/DAYH)+' 天' : (h>DAYH?Math.floor(h/DAYH)+' 天 ':'')+fmtH(h%DAYH)+' 小時';
+
+/** 特休、補休一律用小時顯示（使用者要求），其他假別用天 */
+const HOURLY=['特休','補休'];
+const amt = (n,h) => HOURLY.includes(n) ? fmtH(h)+' 小時' : dh(h);
+
+/** 某天的班：{start,end} 或 null（休假）。INIT.shifts 由班表帶入 */
+function shiftOf(d){ return INIT.shifts[d]===undefined ? undefined : INIT.shifts[d]; }
+/** 某天某時段的請假時數：只算班內時間，扣掉午休 */
+function hoursIn(d,s,e){
+  const sh=shiftOf(d); if(!sh) return 0;
+  const a=Math.max(mins(s),mins(sh.start)), b=Math.min(mins(e),mins(sh.end));
+  const L=INIT.lunch, l=Math.max(0,Math.min(b,mins(L[1]))-Math.max(a,mins(L[0])));
+  return Math.min(DAYH,Math.max(0,b-a-l)/60);
+}
+/** 目前填的內容 → 每天明細：第一天從開始時間算、最後一天算到結束時間，中間的日子算整天 */
+function calc(){
+  const k=kind(), rows=[], a=$('#fFrom').value, b=$('#fTo').value, s=$('#fStart').value, e=$('#fEnd').value;
+  if(!k||!a||!b||b<a||(!k.whole&&(!s||!e))) return {rows,total:0};
+  for(let d=a,i=0; d<=b && i<400; d=addDays(d,1),i++){
+    if(k.cal){ rows.push({d,h:DAYH}); continue; }          // 產假依曆日連續計算
+    const sh=shiftOf(d);
+    if(!sh){ rows.push({d,h:0,off:1,un:sh===undefined}); continue; }
+    const x=!k.whole&&d===a?s:sh.start, y=!k.whole&&d===b?e:sh.end;
+    rows.push({d,h:mins(y)>mins(x)?hoursIn(d,x,y):0,t:x+'–'+y});
+  }
+  return {rows,total:rows.reduce((x,r)=>x+r.h,0)};
+}
+/** 時間預設帶入當天班別的上下班時間 */
+function autoTime(){
+  const def=INIT.shift, a=shiftOf($('#fFrom').value)||def, b=shiftOf($('#fTo').value)||def;
+  if(!touched.fStart) $('#fStart').value=a.start;
+  if(!touched.fEnd) $('#fEnd').value=b.end;
+}
+function refresh(){
+  $('#formErr').classList.add('hidden');
+  const {rows,total}=calc(), k=kind();
+  $('#sumHours').textContent=fmtH(total);
+  $('#sumDays').textContent=total&&k&&!HOURLY.includes(k.n)?'（'+dh(total)+'）':'';
+  let h='';
+  if(!rows.length) h='<li class="off">選好日期後，依班表自動計算</li>';
+  else if(rows.length>7) h=`<li><span>${esc(dlabel(rows[0].d))} 到 ${esc(dlabel(rows[rows.length-1].d))}</span><span>${k.cal?'含假日連續計算':'上班 '+rows.filter(r=>r.h).length+' 天，休假 '+rows.filter(r=>!r.h).length+' 天'}</span></li>`;
+  else h=rows.map(r=>`<li class="${r.h?'':'off'}"><span>${esc(dlabel(r.d))}${r.t?' '+esc(r.t):''}</span><span>${r.h?fmtH(r.h)+' 小時':r.un?'還沒排班':r.off?'休假，不計':'不在上班時間'}</span></li>`).join('');
+  $('#brk').innerHTML=h;
+}
+/** 某一年可以請的上限（小時）：喪假每位親人各算一次，所以只限制單次；其他假別看那一年的剩餘額度；undefined＝沒有固定上限 */
+function leftOf(k,y){ return k.cap ? k.cap*DAYH : (INIT.left[y||INIT.today.slice(0,4)]||{})[k.n]; }
+/** 假別下方只有喪假會寫出親屬別，其他假別不顯示說明（使用者要求） */
+function showHint(){ const k=kind(); $('#kindHint').textContent=k&&k.who||''; }
+function pickKind(){
+  const k=kind(), H=$('#kindHint');
+  H.classList.toggle('hidden',!(k&&k.who)); $('#fKind').classList.toggle('ph',!k);
+  $('#fileBox').classList.toggle('hidden',!(k&&k.proof));
+  $('#reasonReq').classList.toggle('hidden',!!(k&&k.free));
+  $('#fReason').placeholder=k&&k.free?'可以不填':k&&k.cap?'請寫是哪位親人，例如：外婆過世':'例如：看醫生、處理家裡的事…';
+  if(k){
+    $('#fileHint').textContent=k.proof||'';
+    showHint();
+  }
+  document.querySelectorAll('.tm').forEach(x=>x.classList.toggle('hidden',!!(k&&k.whole)));
+  document.querySelectorAll('.dt').forEach(x=>x.classList.toggle('one',!!(k&&k.whole)));
+  refresh();
+}
+
+/* ===== 啟動 ===== */
+async function boot(){
+  $('#previewBar').classList.toggle('hidden', !PREVIEW);
+  try{
+    INIT = await run('apiLvInit', TOK); DAYH = INIT.dayH || 8;
+    $('#company').textContent = INIT.company || '請假申請';
+    if(INIT.unbound){
+      if(TOK){ TOK=''; $('#bindInfo').textContent='你的 LINE 綁定已被解除，請重新確認身分。'; $('#bindInfo').classList.remove('hidden'); }
+      only('bindCard'); return;
+    }
+    TOK='line'; showForm();
+  }catch(err){ $('#loadingCard').innerHTML = `<div class="result err">${esc(err)}</div>`; }
+}
+function resetForm(){
+  $('#fKind').value=''; $('#fReason').value=''; $('#reasonCount').textContent='0/300'; $('#fFile').value='';
+  $('#fFrom').value=$('#fTo').value=INIT.today; touched={}; autoTime(); pickKind(); renderBal();
+}
+/** 特休、補休剩餘時數；選到別的年度時改顯示那一年的 */
+function renderBal(){
+  const y0=INIT.today.slice(0,4), y=($('#fFrom').value||INIT.today).slice(0,4), l=INIT.left[y]||INIT.left[y0];
+  $('#bal').innerHTML=['特休','補休'].map(n=>`<div><span>${y===y0?'':y+' 年'}${n}剩</span><b>${fmtH(l[n])}</b> <small>小時</small></div>`).join('');
+}
+function showForm(){
+  DAYH = INIT.dayH || 8;
+  $('#whoName').textContent = INIT.me.name;
+  $('#todayTxt').innerHTML = '今天 ' + esc(dlabel(INIT.today)) + '<br>' + esc(INIT.shiftName||'');
+  const g=[...new Set(INIT.kinds.map(k=>k.g))];
+  $('#fKind').innerHTML='<option value="">請選擇假別</option>'+g.map(x=>`<optgroup label="${esc(x)}">${INIT.kinds.filter(k=>k.g===x).map(k=>`<option value="${esc(k.n)}">${esc(k.n)}</option>`).join('')}</optgroup>`).join('');
+  resetForm(); MINE=INIT.mine||[]; renderList(); only('formCard','listCard');
+}
+$('#fKind').onchange=pickKind;
+$('#fFrom').onchange=()=>{ if($('#fTo').value<$('#fFrom').value) $('#fTo').value=$('#fFrom').value; autoTime(); renderBal(); refresh(); };
+$('#fTo').onchange=()=>{ autoTime(); refresh(); };
+['fStart','fEnd'].forEach(x=>$('#'+x).onchange=()=>{ touched[x]=true; refresh(); });
+$('#fReason').addEventListener('input', () => $('#reasonCount').textContent = $('#fReason').value.length + '/300');
+
+/* ===== 綁定（沿用打卡系統的 apiBind） ===== */
+$('#bindPin').addEventListener('keydown', e => { if(e.key==='Enter') $('#bindBtn').click(); });
+$('#bindBtn').onclick = async () => {
+  const id=$('#bindEmp').value.trim(), pin=$('#bindPin').value.trim(), e=$('#bindErr');
+  const fail = m => { e.textContent=m; e.classList.remove('hidden'); };
+  e.classList.add('hidden');
+  if(!id) return fail('請輸入你的工號');
+  if(!/^\d{4,8}$/.test(pin)) return fail('請輸入 4–8 位數字的 PIN');
+  const name='工號 '+id;
+  if(!(await askConfirm(`確定你是「${name}」嗎？`, `<p class="note" style="margin:0">確認後你的 LINE 就綁定給「${esc(name)}」，LINE 打卡也會一起用這個綁定。</p>`, '確定'))) return;
+  const b=$('#bindBtn'); b.disabled=true; b.textContent='確認中…';
+  try{
+    const r = await run('apiBind', id, pin, deviceName());
+    TOK=r.token; $('#bindPin').value=''; $('#bindInfo').classList.add('hidden');
+    INIT = await run('apiLvInit', TOK); showForm(); toast('身分確認完成');
+  }catch(err){ fail(String(err)); }
+  finally{ b.disabled=false; b.textContent='確認身分'; }
+};
+
+function handleErr(err, box){
+  err=String(err);
+  if(err.startsWith('UNBOUND:')){ TOK=''; boot(); return; }
+  box.textContent=err; box.classList.remove('hidden');
+}
+
+
+/** 顯示請假區間 */
+function span2(r){
+  if(r.from===r.to) return dlabel(r.from)+(r.start?' '+r.start+'–'+r.end:'');
+  return dlabel(r.from)+(r.start?' '+r.start:'')+' 到 '+dlabel(r.to)+(r.end?' '+r.end:'');
+}
+/* ===== 證明文件：照片先縮小再上傳 ===== */
+const FILE_MAX=3;
+const b64=blob=>new Promise((ok,no)=>{ const r=new FileReader(); r.onload=()=>ok(String(r.result).split(',')[1]||''); r.onerror=()=>no('檔案讀取失敗，請重新選擇'); r.readAsDataURL(blob); });
+async function shrink(f){
+  if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)) return {type:'application/pdf',blob:f};
+  const url=URL.createObjectURL(f);
+  try{
+    const im=await new Promise((ok,no)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=no; i.src=url; });
+    const k=Math.min(1,1800/Math.max(im.naturalWidth,im.naturalHeight)), c=document.createElement('canvas');
+    c.width=Math.round(im.naturalWidth*k); c.height=Math.round(im.naturalHeight*k);
+    const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(im,0,0,c.width,c.height);
+    const b=await new Promise(ok=>c.toBlob(ok,'image/jpeg',0.82)); if(b) return {type:'image/jpeg',blob:b};
+  }catch(e){} finally{ URL.revokeObjectURL(url); }
+  return {type:f.type||'image/heic',blob:f};   // 瀏覽器打不開的格式就傳原檔
+}
+async function readFiles(list){
+  list=[...list]; if(list.length>FILE_MAX) throw `證明文件最多 ${FILE_MAX} 個`;
+  const out=[];
+  for(const f of list){ const x=await shrink(f); if(x.blob.size>8*1024*1024) throw `「${f.name}」太大，每個檔案不能超過 8 MB`; out.push({type:x.type,data:await b64(x.blob)}); }
+  return out;
+}
+/* ===== 送出 ===== */
+$('#submitBtn').onclick = async () => {
+  const errBox=$('#formErr'); errBox.classList.add('hidden'); $('#formResult').classList.add('hidden');
+  const fail = m => { errBox.textContent=m; errBox.classList.remove('hidden'); };
+  const k=kind(), reason=$('#fReason').value.trim();
+  if(!k) return fail('請選擇假別');
+  const from=$('#fFrom').value, to=$('#fTo').value, s=$('#fStart').value, e=$('#fEnd').value;
+  if(!from||!to) return fail('請選擇請假日期');
+  if(to<from) return fail('結束日期不能比開始日期早');
+  if(!k.whole){
+    if(!s||!e) return fail('請填寫開始和結束時間');
+    if(from===to && mins(e)<=mins(s)) return fail('結束時間要比開始時間晚');
+  }
+  const {rows,total}=calc();
+  if(rows.some(r=>r.un)) return fail('選的日期還沒有排班，請先找人資確認班表');
+  if(!total) return fail('選的時間都不用上班，不需要請假');
+  if(total*60%30) return fail('請假以半小時為單位，請調整時間');
+  if(k.cap && total>k.cap*DAYH) return fail(`${k.n}最多請 ${k.cap} 天，這次要請 ${dh(total)}`);
+  for(const y of new Set(rows.map(r=>r.d.slice(0,4)))){   // 跨年的假，兩年的額度分開看
+    const left=leftOf(k,y), need=rows.filter(r=>r.d.slice(0,4)===y).reduce((x,r)=>x+r.h,0);
+    if(!k.cap && left!==undefined && need>left) return fail(`${y===INIT.today.slice(0,4)?'':y+' 年的'}${k.n}只剩 ${amt(k.n,Math.max(0,left))}，這次要請 ${amt(k.n,need)}`);
+  }
+  if(!k.free && reason.length<2) return fail('請填寫事由');
+  const when=span2({from,to,start:k.whole?'':s,end:k.whole?'':e});
+  const nf=k.proof?$('#fFile').files.length:0;
+  if(nf>FILE_MAX) return fail(`證明文件最多 ${FILE_MAX} 個`);
+  if(!(await askConfirm('確認送出請假單',`<dl><dt>假別</dt><dd>${esc(k.n)}</dd><dt>時間</dt><dd>${esc(when)}</dd>
+    <dt>時數</dt><dd><b>${fmtH(total)}</b> 小時${HOURLY.includes(k.n)?'':'（'+esc(dh(total))+'）'}</dd>${reason?`<dt>事由</dt><dd>${esc(reason)}</dd>`:''}
+    ${k.proof?`<dt>證明</dt><dd>${nf?nf+' 個檔案':'之後再補'}</dd>`:''}</dl>`,'送出'))) return;
+  const b=$('#submitBtn'); b.disabled=true; b.textContent='送出中…';
+  try{
+    const files=nf?await readFiles($('#fFile').files):[];
+    const r=await run('apiLvSubmit',TOK,{kind:k.n,from,to,start:k.whole?'':s,end:k.whole?'':e,reason,files});
+    MINE=r.mine; INIT.left=r.left; renderList();
+    const res=$('#formResult'); res.className='result ok';
+    res.innerHTML=`<b>已送出，等待主管審核</b><span>${esc(k.n)} ${esc(when)}，共 ${esc(amt(k.n,total))}</span>${r.warn?`<span>${esc(r.warn)}</span>`:''}`;
+    resetForm(); window.scrollTo({top:0,behavior:'smooth'});
+  }catch(err){ handleErr(err, errBox); }
+  finally{ b.disabled=false; b.textContent='送出請假單'; }
+};
+
+/* ===== 我的請假 ===== */
+const needProof=r=>r.kind==='病假'&&(r.status==='待審核'||r.status==='核准');
+let proofId='';
+$('#fMore').onchange=async()=>{
+  const f=$('#fMore').files; if(!f.length) return;
+  toast('上傳中…');
+  try{ const r=await run('apiLvProof',TOK,proofId,await readFiles(f)); MINE=r.mine; renderList(); toast('證明文件已上傳'); }
+  catch(err){ toast(String(err)); }
+  $('#fMore').value='';
+};
+function renderList(){
+  if(!MINE.length){ $('#list').innerHTML='<div class="empty">還沒有請假紀錄</div>'; return; }
+  $('#list').innerHTML=MINE.map(r=>`<div class="item">
+    <div class="irow"><span class="idate">${esc(r.kind)}　${esc(amt(r.kind,r.hours))}</span><span class="tag ${esc(r.status)}">${esc(r.status)}</span></div>
+    <div class="irow"><span class="imeta">${esc(span2(r))}</span>
+      ${r.status==='待審核'?`<button class="btn sm" data-cancel="${esc(r.id)}">撤回</button>`:''}</div>
+    ${needProof(r)?`<div class="irow"><span class="imeta">${r.proof?`已附證明 ${r.proof} 個`:'還沒附證明文件'}</span>${r.proof<FILE_MAX?`<button class="btn sm" data-proof="${esc(r.id)}">${r.proof?'再加一個':'補上傳'}</button>`:''}</div>`:''}
+    ${r.reason?`<div class="ireason">${esc(r.reason)}</div>`:''}
+    ${r.reviewer?`<div class="icomment">${esc(r.reviewer)}：${esc(r.comment||r.status)}</div>`:''}</div>`).join('');
+}
+$('#list').addEventListener('click', async e => {
+  const pf=e.target.closest('[data-proof]'); if(pf){ proofId=pf.dataset.proof; $('#fMore').click(); return; }
+  const b=e.target.closest('[data-cancel]'); if(!b) return;
+  if(!(await askConfirm('撤回這張請假單？','<p class="note" style="margin:0">撤回後額度會還給你，要請假的話需重新申請。</p>','撤回'))) return;
+  b.disabled=true;
+  try{ const r=await run('apiLvCancel',TOK,b.dataset.cancel); MINE=r.mine; INIT.left=r.left; renderBal(); pickKind(); renderList(); toast('已撤回'); }
+  catch(err){ b.disabled=false; toast(String(err)); }
+});
+
+/* ===== 預覽模式用的示範資料 ===== */
+const MOCK = (() => {
+  const n=new Date(), today=`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`;
+  const shifts={}; for(let i=-60;i<=180;i++){ const d=addDays(today,i), w=dow(d); shifts[d]=w===0||w===6||d.slice(5)==='12-25'||d.slice(5)==='01-01'?null:{start:'09:00',end:'18:00'}; }
+  let H=7.5, opened=false; const FAM='懷孕與育兒';
+  const kinds=[
+    {g:'常用',n:'特休',free:1},
+    {g:'常用',n:'補休',free:1},
+    {g:'常用',n:'事假'},
+    {g:'常用',n:'病假',proof:'例如診斷證明、看診收據'},
+    {g:'常用',n:'生理假',free:1,whole:1},
+    {g:'常用',n:'家庭照顧假'},
+    {g:'常用',n:'公假'},
+    {g:'婚喪',n:'婚假'},
+    {g:'婚喪',n:'喪假8日',cap:8,who:'父母、養父母、繼父母、配偶'},
+    {g:'婚喪',n:'喪假6日',cap:6,who:'祖父母（含外公、外婆）、子女、配偶之父母、配偶之養父母或繼父母'},
+    {g:'婚喪',n:'喪假3日',cap:3,who:'曾祖父母、兄弟姊妹、配偶之祖父母'},
+    {g:'懷孕與育兒',n:'產檢假'},
+    {g:'懷孕與育兒',n:'產假',whole:1,cal:1},
+    {g:'懷孕與育兒',n:'陪產檢及陪產假'},
+    {g:'懷孕與育兒',n:'育兒假',whole:1},
+    {g:'職災',n:'公傷病假'}];
+  const days={'特休':5,'事假':12,'病假':28,'生理假':1,'家庭照顧假':7,'婚假':14,'產檢假':7,'產假':98,'陪產檢及陪產假':14,'育兒假':60};
+  const left={}; const setLeft=()=>{ Object.keys(days).forEach(k=>left[k]=days[k]*H); left['補休']=12; }; setLeft();   // 補休本來就以小時計
+  let mine=[{id:'L2',proof:0,kind:'特休',from:addDays(today,12),to:addDays(today,12),hours:4,start:'13:30',end:'17:30',reason:'',status:'待審核'},
+    {id:'L1',proof:0,kind:'病假',from:addDays(today,-9),to:addDays(today,-9),hours:H,start:'09:00',end:'18:00',reason:'感冒發燒看醫生',status:'核准',reviewer:'王主管',comment:'好好休息'}];
+  const move=(k,h)=>{ [k].concat(k==='家庭照顧假'?['事假']:[]).forEach(x=>{ if(left[x]!==undefined) left[x]+=h; }); left['家庭照顧假']=Math.min(left['家庭照顧假'],left['事假']); };
+  const lefts=()=>{ const y=+today.slice(0,4), nx=Object.assign({},left,{'特休':10*H,'補休':0,'事假':14*H,'病假':30*H,'家庭照顧假':7*H}); return {[y]:left,[y+1]:nx}; };
+  const out=v=>new Promise(r=>setTimeout(()=>r(JSON.parse(JSON.stringify(v))),200));
+  /* 預覽時可以切換兩種班別 */
+  $('#previewBar').innerHTML='預覽模式：資料是示範用的，送出不會寫進試算表。<div class="seg" id="pvShift" style="margin-top:8px;color:var(--ink)"><button type="button" class="on" data-h="7.5">09:00–18:00</button><button type="button" data-h="8">08:00–17:30</button></div><div class="seg" id="pvOpen" style="margin-top:6px;color:var(--ink)"><button type="button" class="on" data-o="">育兒類假別：未開放</button><button type="button" data-o="1">人資已開放</button></div>';
+  $('#pvShift').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; H=Number(b.dataset.h);
+    $('#pvShift').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+    for(const d in shifts) if(shifts[d]) shifts[d]=H===8?{start:'08:00',end:'17:30'}:{start:'09:00',end:'18:00'};
+    mine=mine.filter(x=>x.id==='L1'||x.id==='L2').map(x=>x.id==='L1'?Object.assign(x,{hours:H,start:H===8?'08:00':'09:00',end:H===8?'17:30':'18:00'}):Object.assign(x,{status:'待審核'}));
+    setLeft(); $('#formResult').classList.add('hidden'); boot(); };
+  $('#pvOpen').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; opened=!!b.dataset.o;
+    $('#pvOpen').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); $('#formResult').classList.add('hidden'); boot(); };
+  return { run(fn,...a){
+    if(fn==='apiLvInit') return out({company:'示範公司',today,dayH:H,shift:H===8?{start:'08:00',end:'17:30'}:{start:'09:00',end:'18:00'},shiftName:H===8?'班別 08:00–17:30':'班別 09:00–18:00',lunch:['12:00','13:30'],shifts,kinds:kinds.filter(k=>opened||k.g!==FAM),left:lefts(),me:{id:'E001',name:'小明'},mine});
+    if(fn==='apiLvSubmit'){ const f=a[1], h=calc().total; move(f.kind,-h); mine.unshift(Object.assign({id:'L'+Date.now(),hours:h,status:'待審核'},f,{proof:(f.files||[]).length,files:0})); return out({mine,left:lefts()}); }
+    if(fn==='apiLvCancel'){ const r=mine.find(x=>x.id===a[1]); r.status='已撤回'; move(r.kind,r.hours); return out({mine,left:lefts()}); }
+    if(fn==='apiLvProof'){ mine.find(x=>x.id===a[1]).proof+=a[2].length; return out({mine,left:lefts()}); }
+    return Promise.reject('預覽模式不支援');
+  }};
+})();
+
+boot();
+</script>
+</body>
+</html>
